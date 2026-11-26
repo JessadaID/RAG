@@ -1,0 +1,198 @@
+"""PostgreSQL pgvector + Thai FTS + pg_trgm Hybrid Search with RRF and Parent expansion."""
+
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import (
+    DEFAULT_HNSW_EF_SEARCH,
+    DEFAULT_MIN_FETCH_LIMIT,
+    DEFAULT_OVERSAMPLE_MULTIPLIER,
+    DEFAULT_RRF_K,
+    DEFAULT_TRGM_SIMILARITY_THRESHOLD,
+)
+from app.core.tokenizer import tokenize_for_search
+from app.providers.base import EmbeddingProvider, RerankCandidate, RerankerProvider
+
+HYBRID_RRF_SQL = text(
+    """
+    WITH vector_search AS (
+        SELECT
+            c.id,
+            ROW_NUMBER() OVER (
+                ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+            ) AS rank_vector
+        FROM child_chunks c
+        WHERE c.collection_id = :collection_id
+        ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+        LIMIT :fetch_limit
+    ),
+    text_search AS (
+        SELECT
+            c.id,
+            ROW_NUMBER() OVER (
+                ORDER BY
+                    ts_rank_cd(c.tsv, websearch_to_tsquery('simple', :tokenized_query)) DESC,
+                    word_similarity(:raw_query, c.content) DESC
+            ) AS rank_text
+        FROM child_chunks c
+        WHERE c.collection_id = :collection_id
+          AND (
+              (:tokenized_query <> '' AND c.tsv @@ websearch_to_tsquery('simple', :tokenized_query))
+              OR word_similarity(:raw_query, c.content) > :trgm_threshold
+          )
+        LIMIT :fetch_limit
+    ),
+    fused AS (
+        SELECT
+            COALESCE(v.id, t.id) AS child_id,
+            COALESCE(:dense_weight / (:rrf_k + v.rank_vector), 0.0)
+            + COALESCE(:lexical_weight / (:rrf_k + t.rank_text), 0.0) AS rrf_score
+        FROM vector_search v
+        FULL OUTER JOIN text_search t ON v.id = t.id
+    )
+    SELECT
+        f.child_id,
+        f.rrf_score,
+        c.parent_id,
+        c.document_id,
+        c.page_number,
+        c.heading_path AS child_heading_path,
+        c.content AS child_snippet,
+        p.page_start,
+        p.page_end,
+        p.heading_path AS parent_heading_path,
+        p.content AS parent_content,
+        d.filename
+    FROM fused f
+    JOIN child_chunks c ON c.id = f.child_id
+    JOIN parent_chunks p ON p.id = c.parent_id
+    JOIN documents d ON d.id = c.document_id
+    WHERE d.status = 'ready'
+    ORDER BY f.rrf_score DESC
+    LIMIT :candidate_limit;
+    """
+)
+
+
+@dataclass(slots=True)
+class RetrievedParent:
+    """Deduplicated parent chunk with citation metadata and relevance score."""
+
+    parent_id: UUID
+    document_id: UUID
+    filename: str
+    page_number: int
+    page_end: int
+    heading_path: str
+    snippet: str
+    parent_content: str
+    score: float
+
+
+def deduplicate_parent_rows(rows: list[dict[str, Any]]) -> list[RetrievedParent]:
+    """Group child hits by parent_id keeping the highest-scoring snippet per parent."""
+    seen: dict[UUID, RetrievedParent] = {}
+    for row in rows:
+        parent_id = row["parent_id"]
+        if isinstance(parent_id, str):
+            parent_id = UUID(parent_id)
+        doc_id = row["document_id"]
+        if isinstance(doc_id, str):
+            doc_id = UUID(doc_id)
+
+        score = float(row["rrf_score"])
+        existing = seen.get(parent_id)
+        if existing is not None and existing.score >= score:
+            continue
+
+        heading = (row.get("parent_heading_path") or row.get("child_heading_path") or "").strip()
+        seen[parent_id] = RetrievedParent(
+            parent_id=parent_id,
+            document_id=doc_id,
+            filename=str(row["filename"]),
+            page_number=int(row["page_number"]),
+            page_end=int(row["page_end"]),
+            heading_path=heading,
+            snippet=str(row["child_snippet"]),
+            parent_content=str(row["parent_content"]),
+            score=score,
+        )
+
+    return sorted(seen.values(), key=lambda item: item.score, reverse=True)
+
+
+class RetrievalService:
+    """Performs PostgreSQL Hybrid Search (HNSW + FTS + Trigram RRF) with optional reranking."""
+
+    def __init__(
+        self,
+        embedding_provider: EmbeddingProvider,
+        reranker: RerankerProvider,
+    ) -> None:
+        self.embedding_provider = embedding_provider
+        self.reranker = reranker
+
+    async def search(
+        self,
+        session: AsyncSession,
+        collection_id: UUID,
+        query: str,
+        *,
+        top_k: int = 5,
+        dense_weight: float = 0.6,
+        lexical_weight: float = 0.4,
+        use_reranker: bool = False,
+    ) -> list[RetrievedParent]:
+        """Run Hybrid Search in PostgreSQL and return top_k deduplicated Parent chunks."""
+        cleaned_query = query.strip()
+        if not cleaned_query:
+            return []
+
+        query_embedding = await self.embedding_provider.embed_query(cleaned_query)
+        tokenized_query = tokenize_for_search(cleaned_query)
+        vector_literal = "[" + ",".join(f"{v:.8f}" for v in query_embedding) + "]"
+        fetch_limit = max(top_k * DEFAULT_OVERSAMPLE_MULTIPLIER, DEFAULT_MIN_FETCH_LIMIT)
+        candidate_limit = fetch_limit
+
+        await session.execute(text(f"SET LOCAL hnsw.ef_search = {DEFAULT_HNSW_EF_SEARCH};"))
+        result = await session.execute(
+            HYBRID_RRF_SQL,
+            {
+                "collection_id": collection_id,
+                "query_embedding": vector_literal,
+                "tokenized_query": tokenized_query,
+                "raw_query": cleaned_query,
+                "trgm_threshold": DEFAULT_TRGM_SIMILARITY_THRESHOLD,
+                "dense_weight": dense_weight,
+                "lexical_weight": lexical_weight,
+                "rrf_k": DEFAULT_RRF_K,
+                "fetch_limit": fetch_limit,
+                "candidate_limit": candidate_limit,
+            },
+        )
+        rows = [dict(row) for row in result.mappings().all()]
+        parents = deduplicate_parent_rows(rows)
+        if not parents:
+            return []
+
+        if use_reranker and len(parents) > 1:
+            candidates = [
+                RerankCandidate(id=str(p.parent_id), text=p.parent_content, score=p.score)
+                for p in parents[: max(top_k * 3, 15)]
+            ]
+            reranked = await self.reranker.rerank(cleaned_query, candidates, top_n=top_k)
+            by_id = {str(p.parent_id): p for p in parents}
+            ordered: list[RetrievedParent] = []
+            for item in reranked:
+                parent = by_id.get(item.id)
+                if parent is not None:
+                    parent.score = item.score
+                    ordered.append(parent)
+            if ordered:
+                return ordered[:top_k]
+
+        return parents[:top_k]

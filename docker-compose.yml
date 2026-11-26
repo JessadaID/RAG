@@ -1,25 +1,63 @@
 services:
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: qdrant-db
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: rag-postgres
+    command: ["postgres", "-c", "shared_buffers=256MB"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag_password}
+      POSTGRES_DB: ${POSTGRES_DB:-rag_db}
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - qdrant_data:/qdrant/storage:z
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rag} -d ${POSTGRES_DB:-rag_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: redis-queue
+    container_name: rag-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6380}:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  openthai-ocr:
+    build:
+      context: .
+      dockerfile: docker/openthai-ocr.Dockerfile
+    container_name: rag-openthai-ocr
+    ports:
+      - "${OCR_PORT:-8001}:8000"
+    volumes:
+      - ocr_models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
     restart: unless-stopped
 
 volumes:
-  qdrant_data:
-    driver: local
+  pg_data:
   redis_data:
-    driver: local
+  ocr_models:

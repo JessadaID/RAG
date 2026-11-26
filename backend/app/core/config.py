@@ -1,0 +1,121 @@
+"""Application configuration driven by environment variables and named constants."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Named system constants (no magic numbers)
+DEFAULT_TENANT_ID = "default"
+DEFAULT_COLLECTION_SLUG = "general"
+DEFAULT_COLLECTION_NAME = "General"
+DEFAULT_EMBEDDING_DIMENSION = 1024
+DEFAULT_EMBEDDING_BATCH_SIZE = 16
+DEFAULT_RRF_K = 60
+DEFAULT_HNSW_EF_SEARCH = 100
+DEFAULT_OVERSAMPLE_MULTIPLIER = 5
+DEFAULT_MIN_FETCH_LIMIT = 30
+DEFAULT_TRGM_SIMILARITY_THRESHOLD = 0.20
+DEFAULT_PARENT_CHUNK_SIZE = 1600
+DEFAULT_CHILD_CHUNK_SIZE = 500
+DEFAULT_CHILD_OVERLAP = 80
+DEFAULT_MAX_ATOMIC_CHUNK_SIZE = 2800
+MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024
+MAX_HISTORY_TURNS = 6
+JOB_PROGRESS_TTL_SECONDS = 86400
+OCR_MAX_IMAGE_SIDE_PX = 2048
+OCR_MAX_RETRIES = 3
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from root .env or environment."""
+
+    model_config = SettingsConfigDict(
+        env_file=(str(REPO_ROOT / ".env"), ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Database
+    database_url: str = Field(
+        default="postgresql+asyncpg://rag:rag_password@localhost:5432/rag_db"
+    )
+    db_pool_size: int = Field(default=15, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+
+    # Redis & Cache
+    redis_url: str = Field(default="redis://localhost:6380/0")
+    cache_enabled: bool = Field(default=True)
+    cache_embedding_ttl_seconds: int = Field(default=604800, ge=60)
+    cache_answer_ttl_seconds: int = Field(default=3600, ge=60)
+
+    # Local Disk Storage
+    storage_dir: str = Field(default="./storage")
+
+    # OpenThai 2.1 OCR Markdown (OpenAI-compatible server)
+    ocr_api_base_url: str = Field(default="http://localhost:8001/v1")
+    ocr_api_key: str = Field(default="")
+    ocr_model: str = Field(default="openthai2.1-ocr-markdown")
+    ocr_render_dpi: int = Field(default=200, ge=72, le=400)
+    ocr_timeout_seconds: float = Field(default=120.0, ge=10.0)
+
+    # Dense Embedding (Ollama BAAI/bge-m3)
+    ollama_base_url: str = Field(default="http://localhost:11434")
+    embedding_model: str = Field(default="bge-m3:latest")
+    embedding_dimension: int = Field(default=DEFAULT_EMBEDDING_DIMENSION)
+
+    # Groq LLM
+    groq_api_key: str = Field(default="")
+    groq_model: str = Field(default="openai/gpt-oss-120b")
+    groq_rewrite_model: str = Field(default="openai/gpt-oss-20b")
+    groq_available_models: str = Field(
+        default="openai/gpt-oss-120b,openai/gpt-oss-20b"
+    )
+    groq_api_base_url: str = Field(default="https://api.groq.com/openai/v1")
+
+    # Optional Reranker
+    reranker_provider: str = Field(default="disabled")
+    reranker_api_url: str = Field(default="")
+    reranker_api_key: str = Field(default="")
+    reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3")
+
+    # CORS
+    cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+
+    @field_validator("reranker_provider")
+    @classmethod
+    def validate_reranker_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"disabled", "http", "local"}:
+            raise ValueError("RERANKER_PROVIDER must be one of: disabled, http, local")
+        return normalized
+
+    @property
+    def groq_available_models_list(self) -> list[str]:
+        """Return ordered unique list of Groq models configured in .env."""
+        items = [m.strip() for m in self.groq_available_models.split(",") if m.strip()]
+        if self.groq_model and self.groq_model not in items:
+            items.insert(0, self.groq_model)
+        return items
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Return parsed CORS origins list."""
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def resolved_storage_dir(self) -> Path:
+        """Resolve storage directory relative to repository root if not absolute."""
+        path = Path(self.storage_dir)
+        if path.is_absolute():
+            return path
+        return (REPO_ROOT / path).resolve()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached singleton Settings instance."""
+    return Settings()

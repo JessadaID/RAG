@@ -1,146 +1,71 @@
-# 🚀 Local RAG Web API (FastAPI + Qdrant + Ollama)
+# Thai RAG System v2 (OpenThai 2.1 + pgvector + Redis + Groq)
 
-โปรเจกต์นี้คือตัวต้นแบบระบบ **RAG (Retrieval-Augmented Generation)** สำหรับรันแบบ On-Premise/Local ในเครื่องผู้ใช้ โดยมีโครงสร้างแบบแยกส่วนบริการ (Modular API Backend) ด้วย **FastAPI** และจัดเก็บเวกเตอร์ใน **Qdrant Vector Database** พร้อมประมวลผลคำถามคำตอบผ่าน **Ollama (Local LLM & Embedding)** ตามแบบอย่างแนวทางในบทความของ PALO IT
+Modern Retrieval-Augmented Generation (RAG) workspace engineered for Thai & English documents containing complex tables (`rowspan`/`colspan`), LaTeX math (`$$...$$`), and scanned layouts.
 
----
+## Architecture & Stack
 
-## 🛠️ สถาปัตยกรรมและโครงสร้างไฟล์
+- **PDF Reader (OCR):** OpenThai 2.1 OCR Markdown (`iapp/OpenThai2.1-OCR-Markdown-20261118-GGUF` via `llama-server` CUDA)
+- **Dense Embedding:** `BAAI/bge-m3` (1024-dim) via local Ollama (`bge-m3:latest`)
+- **Vector DB & Relational DB:** PostgreSQL 17 + `pgvector` (HNSW Cosine) + `pg_trgm` + Thai FTS (`pythainlp` `newmm`) + Weighted RRF
+- **Cache & Queue:** Redis 7 (ARQ async ingestion queue + toggleable multi-layer cache via `CACHE_ENABLED`)
+- **Storage:** Local Disk (`./storage/{collection_id}/{document_id}/`)
+- **LLM:** Groq Cloud API (models configured via `.env`)
+- **Backend:** FastAPI + SQLAlchemy 2.0 Async + Alembic (`uv`)
+- **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS v4 + KaTeX + sanitized HTML table rendering
 
+## Quick Start
+
+### 1. Configure `.env`
+Copy `.env.example` to `.env` (or verify existing `.env`) and set `GROQ_API_KEY` and desired models:
+```dotenv
+GROQ_API_KEY=your_key
+GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_REWRITE_MODEL=llama-3.1-8b-instant
+GROQ_AVAILABLE_MODELS=llama-3.3-70b-versatile,qwen/qwen3-32b,llama-3.1-8b-instant
+CACHE_ENABLED=true
 ```
-.
-├── docker-compose.yml       # จัดเตรียมฐานข้อมูล Qdrant
-├── constants.py             # ค่าคอนฟิกูเรชันหลัก (DB, Models)
-├── rag.py                   # โมดูลควบคุมตรรกะหลักของ RAG (ใช้ qdrant-client)
-├── main.py                  # API Backend (FastAPI Web Server)
-├── ask.py                   # สคริปต์ CLI สำหรับใช้ทดสอบยิงคำถาม
-└── README.md                # คู่มือการใช้งานนี้
-```
 
----
-
-## 📡 ทำไมถึงใช้ Qdrant?
-
-**Qdrant** เป็นระบบจัดการฐานข้อมูลเวกเตอร์ (Vector Database) ประสิทธิภาพสูงที่พัฒนาด้วยภาษา **Rust** มีความเร็วและแม่นยำในการค้นหาความคล้ายคลึงของเวกเตอร์ (Vector Similarity Search) ด้วยโครงสร้างดัชนีแบบ HNSW และมีความสามารถพิเศษหลายอย่าง เช่น:
-1. **ออกแบบมาเฉพาะทาง:** มีการจัดการและจูนหน่วยความจำสำหรับเวกเตอร์ความละเอียดสูงได้อย่างดีเยี่ยม
-2. **Payload-based Filtering:** สามารถแนบข้อมูลประกอบ (เช่น category, metadata) ไปกับเวกเตอร์และทำ Filter ได้อย่างรวดเร็ว
-3. **Dashboard ในตัว:** มี Web UI Console ให้เราเข้าไปตรวจสอบโครงสร้าง Collection และข้อมูล Point ต่าง ๆ ได้ทันที
-
----
-
-## 🚀 ขั้นตอนการติดตั้งและเริ่มใช้งาน
-
-### 1. สตาร์ท Qdrant Database
-สั่งรันตู้คอนเทนเนอร์ของ Qdrant ผ่าน Docker Compose:
+### 2. Ensure Ollama has `bge-m3:latest`
 ```bash
-docker compose up -d
+ollama pull bge-m3:latest
 ```
-หลังจากรันสำเร็จ คุณสามารถเปิดเข้าไปดูหน้า Console Dashboard ของ Qdrant ได้ที่: http://localhost:6333/dashboard
 
-### 2. ดาวน์โหลดโมเดลบน Ollama
-กรุณาเปิดบริการโปรแกรม [Ollama](https://ollama.com) และสั่งดาวน์โหลดโมเดลใน Terminal:
+### 3. Start PostgreSQL, Redis & OpenThai 2.1 OCR (Docker Compose)
 ```bash
-# โมเดลสำหรับสร้างเวกเตอร์แปลงคำพูด (Embedding)
-ollama pull bge-m3
+# Start database & Redis
+docker compose up -d postgres redis
 
-# โมเดลสำหรับวิเคราะห์และสร้างคำตอบ (Local LLM)
-ollama pull qwen3:8b
+# Build & start OpenThai 2.1 OCR GPU server (downloads ~1.1GB GGUF on first boot)
+docker compose up -d --build openthai-ocr
 ```
 
-### 3. ติดตั้ง Dependencies และเปิดเซิร์ฟเวอร์
-สร้าง Virtual Environment และรันเซิร์ฟเวอร์ FastAPI:
+### 4. Run Database Migrations
 ```bash
-# สร้างและเปิดใช้งาน venv
-python3 -m venv .venv
-source .venv/bin/activate
-
-# ติดตั้งไลบรารี
-pip install qdrant-client ollama fastapi uvicorn pydantic httpx pypdf
-
-# เริ่มการทำงานของ Backend API
-uvicorn main:app --reload
+cd backend
+uv sync --dev
+uv run alembic upgrade head
 ```
-ตัว API จะสแตนด์บายรับคำสั่งที่: http://127.0.0.1:8000
 
----
-
-## 📡 ตัวอย่างการเรียกใช้งาน API (Endpoints)
-
-### 📥 1. การนำข้อมูลเข้า (POST `/ingest`)
-แปลงเนื้อหาที่ต้องการเป็นเวกเตอร์และนำไปจัดเก็บใน Qdrant:
-
-* **URL:** `http://127.0.0.1:8000/ingest`
-* **BODY (JSON):**
-```json
-{
-  "content": "แมวเป็นของเหลวเนื่องจากสามารถปรับรูปทรงตามภาชนะที่มันเข้าไปอยู่ได้ตามผลการวิจัย Ig Nobel",
-  "category": "science"
-}
-```
-* **คำสั่งยิงผ่าน cURL:**
+### 5. Start ARQ Worker, FastAPI Backend & React Frontend
+Run in 3 terminals:
 ```bash
-curl -X POST http://127.0.0.1:8000/ingest \
-  -H "Content-Type: application/json" \
-  -d '{"content": "แมวเป็นของเหลวเนื่องจากสามารถปรับรูปทรงตามภาชนะที่มันเข้าไปอยู่ได้ตามผลการวิจัย Ig Nobel", "category": "science"}'
+# Terminal 1: ARQ Background Worker
+cd backend && uv run arq app.workers.arq_worker.WorkerSettings
+
+# Terminal 2: FastAPI Server
+cd backend && uv run uvicorn app.main:app --reload --port 8000
+
+# Terminal 3: React Frontend
+cd frontend && npm install && npm run dev
 ```
 
----
+Open `http://localhost:5173`.
 
-### 💬 2. ถามคำถามกับ RAG (POST `/query`)
-สืบค้นหาบริบทจาก Qdrant และรวบรวมส่งให้ Ollama LLM สร้างคำตอบสรุป:
-
-* **URL:** `http://127.0.0.1:8000/query`
-* **BODY (JSON):**
-```json
-{
-  "query": "ทำไมแมวถึงเป็นของเหลว?"
-}
-```
-* **คำสั่งยิงผ่าน cURL:**
+## Verification Commands
 ```bash
-curl -X POST http://127.0.0.1:8000/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "ทำไมแมวถึงเป็นของเหลว?"}'
-```
+# Backend lint & unit tests
+cd backend && uv run ruff check app tests && uv run pytest -v
 
----
-
-### 💻 3. ทดสอบอย่างง่ายผ่าน CLI
-คุณสามารถทดสอบถามคำถามระบบ RAG ได้ทันทีผ่าน Terminal โดยสั่งรัน:
-```bash
-python ask.py "ทำไมแมวถึงเป็นของเหลว"
-```
-
----
-
-## 📡 สรุป Flow การทำงาน (User Query to Response)
-
-ลำดับการทำงานตั้งแต่ผู้ใช้ส่งคำถามไปจนถึงหน้าบ้านได้รับคำตอบ:
-
-```mermaid
-sequenceDiagram
-    actor User as ผู้ใช้งาน / Client
-    participant API as FastAPI Backend (main.py)
-    participant RAG as RAG Controller (rag.py)
-    participant Ollama as Ollama (Local Server)
-    participant DB as Qdrant Vector DB
-
-    User->>API: 1. POST /query (คำถามภาษาธรรมชาติ)
-    API->>RAG: 2. ดึงเอกสารอ้างอิง get_relevant_documents()
-    RAG->>Ollama: 3. แปลงคำถามเป็นเวกเตอร์ (Embeddings)
-    Ollama-->>RAG: คืนค่าเวกเตอร์ (1024 มิติ)
-    RAG->>DB: 4. ค้นหาใน Qdrant (Cosine Similarity)
-    DB-->>RAG: คืนค่าท่อนความรู้ที่เกี่ยวข้อง (Top 3 Chunks)
-    RAG-->>API: คืนค่ารายการแหล่งอ้างอิง (Formatted Sources)
-    API-->>User: 5. ทยอยส่ง Sources ทันทีผ่าน SSE (event: 'sources')
-    
-    API->>RAG: 6. เรียกใช้ ask_stream()
-    RAG->>Ollama: 7. ส่ง Prompt พร้อม Context (chat กับ LLM แบบ stream=True)
-    
-    loop ค่อยๆ ทยอยตอบทีละคำ (Token Streaming)
-        Ollama-->>RAG: คืนค่า Token ล่าสุด
-        RAG-->>API: คืนค่า Token ล่าสุด
-        API-->>User: 8. ทยอยส่งผลลัพธ์ผ่าน SSE (event: 'token')
-    end
-    
-    API-->>User: 9. ส่งสัญญาณสิ้นสุดสตรีม (event: 'done')
+# Frontend lint & production build
+cd frontend && npm run lint && npm run build
 ```

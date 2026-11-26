@@ -1,0 +1,120 @@
+"""Provider abstractions and shared data transfer objects."""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+
+@dataclass(slots=True)
+class OCRPageResult:
+    """Extracted Markdown result for a single PDF page."""
+
+    page_number: int
+    markdown_content: str
+    char_count: int
+    has_tables: bool
+    has_math: bool
+    duration_ms: int
+
+
+@dataclass(slots=True)
+class LLMStreamChunk:
+    """Single streaming token delta or final usage summary from an LLM provider."""
+
+    delta: str = ""
+    finish_reason: str | None = None
+    usage: dict[str, Any] | None = None
+
+
+@dataclass(slots=True)
+class RerankCandidate:
+    """Candidate chunk passed into a reranker."""
+
+    id: str
+    text: str
+    score: float
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class RerankResult:
+    """Reranked candidate score."""
+
+    id: str
+    score: float
+
+
+PageProgressCallback = Callable[[int, int, OCRPageResult], Awaitable[None]]
+
+
+class OCRProvider(Protocol):
+    """Contract for PDF-to-Markdown OCR providers."""
+
+    async def extract_pages(
+        self,
+        pdf_path: Path,
+        on_page_done: PageProgressCallback | None = None,
+    ) -> list[OCRPageResult]:
+        """Extract Markdown for each page of a PDF."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify OCR server reachability."""
+        ...
+
+
+class EmbeddingProvider(Protocol):
+    """Contract for dense embedding providers."""
+
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        """Return dense vectors matching EMBEDDING_DIMENSION."""
+        ...
+
+    async def embed_query(self, query: str) -> list[float]:
+        """Return dense vector for a single search query."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify embedding service availability."""
+        ...
+
+
+class LLMProvider(Protocol):
+    """Contract for chat & query-rewriting LLM providers."""
+
+    async def rewrite_query(
+        self,
+        question: str,
+        history: list[dict[str, str]],
+        model: str | None = None,
+    ) -> str:
+        """Rewrite a follow-up question into a standalone search query."""
+        ...
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 2048,
+    ) -> AsyncIterator[LLMStreamChunk]:
+        """Stream assistant response tokens."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify LLM credentials/service availability."""
+        ...
+
+
+class RerankerProvider(Protocol):
+    """Contract for optional cross-encoder rerankers."""
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RerankCandidate],
+        top_n: int,
+    ) -> list[RerankResult]:
+        """Score and return top_n candidates ordered by relevance."""
+        ...
