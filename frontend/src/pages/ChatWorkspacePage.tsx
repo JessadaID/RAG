@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, streamChatMessage } from '../api/client';
 import { CitationDrawer } from '../components/CitationDrawer';
-import { PlusIcon, SendIcon, TrashIcon } from '../components/Icons';
+import { SendIcon } from '../components/Icons';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import type {
   ChatMessage,
@@ -16,6 +16,11 @@ interface ChatWorkspacePageProps {
   activeCollectionId: string;
   onSelectCollection: (id: string) => void;
   modelSettings: ModelSettings | null;
+  sessions: ChatSession[];
+  activeSessionId: string;
+  newChatNonce: number;
+  onSessionCreated: (session: ChatSession) => void;
+  onRefreshSessions: () => Promise<void>;
 }
 
 export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
@@ -23,53 +28,70 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   activeCollectionId,
   onSelectCollection,
   modelSettings,
+  sessions,
+  activeSessionId,
+  newChatNonce,
+  onSessionCreated,
+  onRefreshSessions,
 }) => {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string>('');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messageState, setMessageState] = useState<{
+    sessionId: string;
+    items: ChatMessage[];
+  }>({ sessionId: '', items: [] });
+  const [drawerState, setDrawerState] = useState<{
+    sessionId: string;
+    active: CitationItem | null;
+    all: CitationItem[];
+  }>({ sessionId: '', active: null, all: [] });
+
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [drawerCitation, setDrawerCitation] = useState<CitationItem | null>(null);
-  const [drawerAllCitations, setDrawerAllCitations] = useState<CitationItem[]>([]);
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const streamSessionIdRef = useRef<string | null>(null);
+  const skipNextFetchSessionIdRef = useRef<string | null>(null);
 
   const effectiveModel = selectedModel || modelSettings?.groq_default_model || '';
+  const activeSession = sessions.find((s) => s.id === activeSessionId);
+
+  const messages = useMemo(
+    () =>
+      activeSessionId && messageState.sessionId === activeSessionId
+        ? messageState.items
+        : [],
+    [activeSessionId, messageState]
+  );
+  const drawerCitation =
+    activeSessionId && drawerState.sessionId === activeSessionId
+      ? drawerState.active
+      : null;
+  const drawerAllCitations =
+    activeSessionId && drawerState.sessionId === activeSessionId
+      ? drawerState.all
+      : [];
 
   useEffect(() => {
-    if (!activeCollectionId) return;
-    let cancelled = false;
-    api
-      .listSessions(activeCollectionId)
-      .then((list) => {
-        if (cancelled) return;
-        setDrawerCitation(null);
-        setDrawerAllCitations([]);
-        setSessions(list);
-        if (list.length > 0) {
-          setActiveSessionId(list[0].id);
-        } else {
-          setActiveSessionId('');
-          setMessages([]);
-        }
-      })
-      .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCollectionId]);
+    if (streamSessionIdRef.current && streamSessionIdRef.current !== activeSessionId) {
+      abortRef.current?.abort();
+    }
 
-  useEffect(() => {
     if (!activeSessionId) return;
+    if (skipNextFetchSessionIdRef.current === activeSessionId) {
+      skipNextFetchSessionIdRef.current = null;
+      return;
+    }
+
     let cancelled = false;
     api
       .getSessionDetail(activeSessionId)
       .then((detail) => {
-        if (!cancelled) setMessages(detail.messages);
+        if (!cancelled) {
+          setMessageState({ sessionId: activeSessionId, items: detail.messages });
+        }
       })
       .catch((err: Error) => {
         if (!cancelled) setError(err.message);
@@ -80,42 +102,28 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   }, [activeSessionId]);
 
   useEffect(() => {
+    if (newChatNonce === 0) return;
+    abortRef.current?.abort();
+    inputRef.current?.focus();
+  }, [newChatNonce]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
 
-  const handleNewSession = async () => {
-    if (!activeCollectionId) return;
-    try {
-      const created = await api.createSession(activeCollectionId, {
-        title: 'New Chat',
-        model: effectiveModel || undefined,
-      });
-      setSessions((prev) => [created, ...prev]);
-      setActiveSessionId(created.id);
-      setMessages([]);
-      setDrawerCitation(null);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  };
-
-  const handleDeleteSession = async (sessionId: string) => {
-    try {
-      await api.deleteSession(sessionId);
-      const remaining = sessions.filter((s) => s.id !== sessionId);
-      setSessions(remaining);
-      if (activeSessionId === sessionId) {
-        setActiveSessionId(remaining[0]?.id ?? '');
-      }
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  };
-
   const openCitationFromMessage = (msgCitations: CitationItem[], index: number) => {
     const match = msgCitations.find((c) => c.index === index) ?? msgCitations[0] ?? null;
-    setDrawerAllCitations(msgCitations);
-    setDrawerCitation(match);
+    setDrawerState({
+      sessionId: activeSessionId,
+      active: match,
+      all: msgCitations,
+    });
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -133,9 +141,10 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
           title: question.slice(0, 60),
           model: effectiveModel || undefined,
         });
-        setSessions((prev) => [created, ...prev]);
         targetSessionId = created.id;
-        setActiveSessionId(created.id);
+        skipNextFetchSessionIdRef.current = created.id;
+        streamSessionIdRef.current = created.id;
+        onSessionCreated(created);
       } catch (err) {
         setError((err as Error).message);
         return;
@@ -169,11 +178,18 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       created_at: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
+    setMessageState((prev) => ({
+      sessionId: targetSessionId,
+      items:
+        prev.sessionId === targetSessionId
+          ? [...prev.items, userMsg, assistantPlaceholder]
+          : [userMsg, assistantPlaceholder],
+    }));
     setStreaming(true);
 
     const controller = new AbortController();
     abortRef.current = controller;
+    streamSessionIdRef.current = targetSessionId;
 
     try {
       await streamChatMessage(
@@ -184,49 +200,70 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
         },
         {
           onMeta: (meta) => {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantTempId
-                  ? {
-                      ...m,
-                      rewritten_query: meta.rewritten_query,
-                      cache_hit: meta.cache_hit,
-                    }
-                  : m
-              )
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                    ...prev,
+                    items: prev.items.map((m) =>
+                      m.id === assistantTempId
+                        ? {
+                            ...m,
+                            rewritten_query: meta.rewritten_query,
+                            cache_hit: meta.cache_hit,
+                          }
+                        : m
+                    ),
+                  }
             );
           },
           onCitations: (data) => {
             const cits = (data.citations ?? []) as CitationItem[];
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantTempId ? { ...m, citations: cits } : m))
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                    ...prev,
+                    items: prev.items.map((m) =>
+                      m.id === assistantTempId ? { ...m, citations: cits } : m
+                    ),
+                  }
             );
           },
           onToken: (data) => {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantTempId ? { ...m, content: m.content + data.delta } : m
-              )
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                    ...prev,
+                    items: prev.items.map((m) =>
+                      m.id === assistantTempId
+                        ? { ...m, content: m.content + data.delta }
+                        : m
+                    ),
+                  }
             );
           },
           onDone: (done) => {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantTempId
-                  ? {
-                      ...m,
-                      id: done.message_id || assistantTempId,
-                      latency_ms: done.latency_ms,
-                      cache_hit: done.cache_hit,
-                      token_usage: done.token_usage,
-                    }
-                  : m
-              )
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                    ...prev,
+                    items: prev.items.map((m) =>
+                      m.id === assistantTempId
+                        ? {
+                            ...m,
+                            id: done.message_id || assistantTempId,
+                            latency_ms: done.latency_ms,
+                            cache_hit: done.cache_hit,
+                            token_usage: done.token_usage,
+                          }
+                        : m
+                    ),
+                  }
             );
-            api
-              .listSessions(activeCollectionId)
-              .then(setSessions)
-              .catch(() => {});
+            void onRefreshSessions();
           },
           onError: (errPayload) => {
             setError(errPayload.detail);
@@ -239,8 +276,11 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
         setError((err as Error).message);
       }
     } finally {
-      setStreaming(false);
-      abortRef.current = null;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        streamSessionIdRef.current = null;
+        setStreaming(false);
+      }
     }
   };
 
@@ -248,88 +288,48 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
 
   return (
     <div className="flex h-full min-h-0">
-      {/* Sessions Panel */}
-      <div className="w-64 shrink-0 bg-[#0f172a] border-r border-[#1f2937] flex flex-col">
-        <div className="p-3 border-b border-[#1f2937] space-y-2.5">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-400 mb-1">
-              Knowledge Collection
-            </label>
-            <select
-              value={activeCollectionId}
-              onChange={(e) => onSelectCollection(e.target.value)}
-              className="w-full bg-[#111827] border border-[#334155] rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-            >
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.document_count})
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={handleNewSession}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium"
-          >
-            <PlusIcon className="w-3.5 h-3.5" />
-            <span>New Chat</span>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {sessions.length === 0 ? (
-            <div className="text-xs text-slate-500 px-2 py-4 text-center">
-              No sessions yet. Start typing below.
-            </div>
-          ) : (
-            sessions.map((s) => (
-              <div
-                key={s.id}
-                className={`group flex items-center justify-between gap-1 px-2.5 py-2 rounded text-xs cursor-pointer border ${
-                  s.id === activeSessionId
-                    ? 'bg-[#1e293b] border-[#334155] text-white'
-                    : 'border-transparent text-slate-400 hover:bg-[#161f30] hover:text-slate-200'
-                }`}
-                onClick={() => setActiveSessionId(s.id)}
-              >
-                <span className="truncate">{s.title}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteSession(s.id);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-red-400"
-                  title="Delete session"
-                >
-                  <TrashIcon className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
       {/* Main Conversation Stream */}
       <div className="flex-1 min-w-0 flex flex-col bg-[#0b0f19]">
         <header className="h-14 px-5 border-b border-[#1f2937] bg-[#111827] flex items-center justify-between gap-4">
           <div className="text-sm font-semibold text-slate-100 truncate">
-            {sessions.find((s) => s.id === activeSessionId)?.title ?? 'Chat Workspace'}
+            {activeSession?.title ?? 'แชทใหม่'}
           </div>
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-400">Groq Model:</label>
-            <select
-              value={effectiveModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              className="bg-[#0f172a] border border-[#334155] rounded px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-            >
-              {models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="chat-collection-select" className="text-xs text-slate-400">
+                Collection:
+              </label>
+              <select
+                id="chat-collection-select"
+                value={activeCollectionId}
+                disabled={streaming || collections.length === 0}
+                onChange={(e) => onSelectCollection(e.target.value)}
+                className="bg-[#0f172a] border border-[#334155] rounded px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-50"
+              >
+                {collections.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.document_count})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="chat-model-select" className="text-xs text-slate-400">
+                Groq Model:
+              </label>
+              <select
+                id="chat-model-select"
+                value={effectiveModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className="bg-[#0f172a] border border-[#334155] rounded px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+              >
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </header>
 
@@ -412,6 +412,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
         <form onSubmit={handleSend} className="p-4 border-t border-[#1f2937] bg-[#111827]">
           <div className="max-w-4xl mx-auto flex gap-2">
             <input
+              ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -434,8 +435,12 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       <CitationDrawer
         citation={drawerCitation}
         allCitations={drawerAllCitations}
-        onSelectCitation={setDrawerCitation}
-        onClose={() => setDrawerCitation(null)}
+        onSelectCitation={(cit) =>
+          setDrawerState((prev) => ({ ...prev, active: cit }))
+        }
+        onClose={() =>
+          setDrawerState((prev) => ({ ...prev, active: null }))
+        }
       />
     </div>
   );
