@@ -29,6 +29,13 @@ default:
   tags:
     - gb10-host
 
+variables:
+  RELEASE_VERSION: "$[[ inputs.version ]]"
+
+  REGISTRY_IMAGE: "gitlab.sustainportal.muangthaicap.local:5050/just-programmer/rag"
+
+  DOCKER_BUILDKIT: "1"
+
 # ============================================
 # Stage 2: Build Images
 # ============================================
