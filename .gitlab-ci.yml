@@ -9,7 +9,6 @@ spec:
 ---
 
 stages:
-  - security_check
   - build
   - push
 
@@ -51,7 +50,7 @@ build_ocr2-1:
         --pull \
         --file docker/openthai-ocr.Dockerfile \
         --tag "${REGISTRY_IMAGE}:thai-ocr-${CI_PIPELINE_ID}" \
-        ./docker
+        .
 
     - echo "Image built successfully."
 
@@ -84,7 +83,7 @@ push_images:
         docker build \
           -f docker/openthai-ocr.Dockerfile \
           -t "$OCR_TEMP" \
-          ./docker
+          .
       fi
 
       # Apply release tags
