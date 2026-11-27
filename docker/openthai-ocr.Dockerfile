@@ -12,8 +12,8 @@ RUN cmake -S /src/llama.cpp -B /src/llama.cpp/build \
       -DCMAKE_BUILD_TYPE=Release \
       -DLLAMA_USE_PREBUILT_UI=OFF \
       -DGGML_CUDA=ON \
-      -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
-    && cmake --build /src/llama.cpp/build -j"$(nproc)" --target llama-server
+      -DCMAKE_CUDA_ARCHITECTURES="121" \
+    && cmake --build /src/llama.cpp/build -j 2 --target llama-server
 
 RUN mkdir -p /opt/llama/bin /opt/llama/lib \
     && cp /src/llama.cpp/build/bin/llama-server /opt/llama/bin/ \
