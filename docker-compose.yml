@@ -38,23 +38,21 @@ services:
       context: .
       dockerfile: docker/openthai-ocr.Dockerfile
     container_name: rag-openthai-ocr
+    environment:
+      OCR_MODEL_DIR: /models/OpenThai2.1-OCR-Text
+      OCR_MODEL_NAME: ${OCR_MODEL:-openthai2.1-ocr-text}
+      OCR_API_KEY: ${OCR_API_KEY:-}
+      OCR_THREADS: ${OCR_THREADS:-2}
     ports:
       - "${OCR_PORT:-8001}:8000"
     volumes:
       - ocr_models:/models
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      retries: 20
-      start_period: 120s
+      retries: 15
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
