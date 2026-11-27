@@ -1,4 +1,4 @@
-FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS builder
+FROM nvidia/cuda:13.0.0-devel-ubuntu24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,7 +19,7 @@ RUN mkdir -p /opt/llama/bin /opt/llama/lib \
     && cp /src/llama.cpp/build/bin/llama-server /opt/llama/bin/ \
     && find /src/llama.cpp/build -name "*.so*" -exec cp -P {} /opt/llama/lib/ \;
 
-FROM nvidia/cuda:12.8.1-runtime-ubuntu24.04
+FROM nvidia/cuda:13.0.0-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
