@@ -1,0 +1,95 @@
+spec:
+  inputs:
+    version:
+      type: string
+      description: "Docker image version (e.g. v1.0.0)"
+      default: "v0.1.0"
+      regex: '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+
+---
+
+stages:
+  - security_check
+  - build
+  - push
+
+# ============================================
+# Pipeline Configuration
+# ============================================
+
+workflow:
+  rules:
+
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always
+
+    - when: never
+
+default:
+  tags:
+    - gb10-host
+
+# ============================================
+# Stage 2: Build Images
+# ============================================
+
+build_ocr2-1:
+  stage: build
+
+  script:
+    - echo "Building ocr2-1 version $RELEASE_VERSION"
+
+    - |
+      docker build \
+        --pull \
+        --file docker/openthai-ocr.Dockerfile \
+        --tag "${REGISTRY_IMAGE}:thai-ocr-${CI_PIPELINE_ID}" \
+        ./docker
+
+    - echo "Image built successfully."
+
+# ============================================
+# Stage 3: Push Images
+# ============================================
+
+push_images:
+  stage: push
+
+  script:
+    - echo "Pushing Openthai-OCR $RELEASE_VERSION"
+
+    # Authenticate to GitLab Container Registry
+    - |
+      printf '%s' "$CI_REGISTRY_PASSWORD" |
+        docker login "$CI_REGISTRY" \
+          --username "$CI_REGISTRY_USER" \
+          --password-stdin
+
+    - |
+      set -eu
+
+      OCR_TEMP="${REGISTRY_IMAGE}:thai-ocr-${CI_PIPELINE_ID}"
+
+      OCR_RELEASE="${REGISTRY_IMAGE}:thai-ocr-${RELEASE_VERSION}"
+
+      if ! docker image inspect "OCR_TEMP" >/dev/null 2>&1; then
+        echo "Image not found locally, rebuilding..."
+        docker build \
+          -f docker/openthai-ocr.Dockerfile \
+          -t "$OCR_TEMP" \
+          ./docker
+      fi
+
+      # Apply release tags
+      docker tag "$OCR_TEMP" "$OCR_RELEASE"
+
+      # Push images
+      docker push "$OCR_RELEASE"
+
+      echo "=================================="
+      echo "Release completed!"
+      echo "Backend:  $OCR_RELEASE"
+      echo "=================================="
+
+  after_script:
+    - docker logout "$CI_REGISTRY" || true
