@@ -55,10 +55,10 @@ class Settings(BaseSettings):
     # Local Disk Storage
     storage_dir: str = Field(default="./storage")
 
-    # OpenThai 2.1 OCR Markdown (OpenAI-compatible server)
+    # OpenThai 2.1 OCR (OpenAI-compatible HTTP server)
     ocr_api_base_url: str = Field(default="http://localhost:8001/v1")
     ocr_api_key: str = Field(default="")
-    ocr_model: str = Field(default="openthai2.1-ocr-markdown")
+    ocr_model: str = Field(default="openthai2.1-ocr-text")
     ocr_render_dpi: int = Field(default=200, ge=72, le=400)
     ocr_timeout_seconds: float = Field(default=120.0, ge=10.0)
 

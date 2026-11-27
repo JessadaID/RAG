@@ -10,8 +10,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_arq_pool, get_cache, get_db, get_storage
-from app.core.config import MAX_UPLOAD_SIZE_BYTES
+from app.api.deps import get_app_settings, get_arq_pool, get_cache, get_db, get_storage
+from app.core.config import MAX_UPLOAD_SIZE_BYTES, Settings
 from app.core.exceptions import NotFoundError, ValidationError
 from app.core.redis import CacheService
 from app.core.storage import LocalStorageService
@@ -73,6 +73,7 @@ async def upload_document(
     storage: LocalStorageService = Depends(get_storage),
     arq_pool: ArqRedis = Depends(get_arq_pool),
     cache: CacheService = Depends(get_cache),
+    settings: Settings = Depends(get_app_settings),
 ) -> DocumentUploadResponse:
     """Validate and store PDF on Local Disk, then enqueue ARQ OpenThai 2.1 OCR job."""
     col = await session.get(Collection, collection_id)
@@ -115,7 +116,7 @@ async def upload_document(
         file_size_bytes=size_bytes,
         storage_path=str(pdf_path),
         status="queued",
-        ocr_engine="openthai-2.1-markdown",
+        ocr_engine=settings.ocr_model,
     )
     session.add(doc)
     await session.commit()
@@ -264,6 +265,7 @@ async def reindex_document(
     session: AsyncSession = Depends(get_db),
     arq_pool: ArqRedis = Depends(get_arq_pool),
     cache: CacheService = Depends(get_cache),
+    settings: Settings = Depends(get_app_settings),
 ) -> DocumentUploadResponse:
     """Enqueue zero-OCR re-chunking & re-embedding from saved DocumentPages."""
     doc = await session.get(Document, document_id)

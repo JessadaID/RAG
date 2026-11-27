@@ -151,9 +151,10 @@ class OpenThaiOCRProvider:
                     continue
                 break
 
+        error_detail = repr(last_error) if last_error is not None else "unknown error"
         raise ProviderError(
             f"OpenThai 2.1 OCR failed on page {page_number} after {OCR_MAX_RETRIES} attempts: "
-            f"{last_error}"
+            f"{error_detail}"
         )
 
     async def extract_pages(
