@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useModal } from '../context/modalContext';
 import type { ChatSession } from '../types';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
 import {
@@ -44,6 +45,20 @@ const SessionRow: React.FC<SessionRowProps> = ({
   onSelect,
   onDelete,
 }) => {
+  const modal = useModal();
+
+  const handleDeleteClick = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const confirmed = await modal.delete({
+      title: 'ลบประวัติแชท',
+      description: `ต้องการลบแชท "${session.title}" ใช่หรือไม่?\nการดำเนินการนี้ไม่สามารถย้อนกลับได้`,
+      confirmLabel: 'ลบแชท',
+      cancelLabel: 'ยกเลิก',
+    });
+    if (!confirmed) return;
+    onDelete(session.id);
+  };
+
   return (
     <div
       role="button"
@@ -63,11 +78,8 @@ const SessionRow: React.FC<SessionRowProps> = ({
       </div>
       <button
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onDelete(session.id);
-        }}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-400 transition-opacity shrink-0"
+        onClick={handleDeleteClick}
+        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-400 transition-opacity shrink-0 cursor-pointer"
         title="ลบแชท"
         aria-label={`ลบแชท ${session.title}`}
       >

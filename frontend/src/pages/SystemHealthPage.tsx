@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { RefreshIcon, TrashIcon } from '../components/Icons';
+import { useModal } from '../context/modalContext';
 import type { ComponentHealth, SystemHealth } from '../types';
 
 const STATUS_STYLE: Record<string, string> = {
@@ -37,6 +38,7 @@ const HealthCard: React.FC<{ title: string; component: ComponentHealth }> = ({
 };
 
 export const SystemHealthPage: React.FC = () => {
+  const modal = useModal();
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -72,6 +74,14 @@ export const SystemHealthPage: React.FC = () => {
   }, []);
 
   const handleClearCache = async () => {
+    const confirmed = await modal.confirm({
+      title: 'ล้างแคช RAG',
+      description: 'ต้องการล้างแคช Embedding และคำตอบใน Redis ทั้งหมดใช่หรือไม่?',
+      confirmLabel: 'ล้างแคช',
+      cancelLabel: 'ยกเลิก',
+    });
+    if (!confirmed) return;
+
     setClearing(true);
     setNotice(null);
     try {
