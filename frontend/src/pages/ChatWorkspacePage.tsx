@@ -338,7 +338,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
             />
             <div className="relative z-10 w-full flex flex-col items-center">
               <h1 className="text-4xl tracking-wider font-semibold text-slate-100 mb-13 text-center drop-shadow-[0_2px_16px_rgba(16,185,129,0.15)]">
-                เราจะเริ่มจากตรงไหนดี
+                เราจะเริ่มจากตรงไหนก่อนดี
               </h1>
               <ChatComposer
                 value={input}
@@ -394,59 +394,59 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                   </div>
                 ) : (
                   messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
                     <div
-                      className={`px-4 py-3 ${msg.role === 'user'
-                        ? 'bg-[#1f1f1f] text-slate-50 rounded-3xl max-w-[75%]'
-                        : 'text-slate-200 w-full max-w-3xl'
-                        }`}
+                      key={msg.id}
+                      className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
-                      {msg.role === 'assistant' && msg.rewritten_query && (
-                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                          <div className="flex items-center gap-2 shrink-0">
-                            {msg.cache_hit && (
-                              <span className="">
-                                Cache Hit
-                              </span>
-                            )}
-                            {msg.latency_ms !== null && <span>{msg.latency_ms} ms</span>}
+                      <div
+                        className={`px-4 py-3 ${msg.role === 'user'
+                          ? 'bg-[#1f1f1f] text-slate-50 rounded-3xl max-w-[75%]'
+                          : 'text-slate-200 w-full max-w-3xl'
+                          }`}
+                      >
+                        {msg.role === 'assistant' && msg.rewritten_query && (
+                          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <div className="flex items-center gap-2 shrink-0">
+                              {msg.cache_hit && (
+                                <span className="">
+                                  Cache Hit
+                                </span>
+                              )}
+                              {msg.latency_ms !== null && <span>{msg.latency_ms} ms</span>}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {msg.role === 'user' ? (
-                        <div className="text-sm whitespace-pre-wrap break-words">
-                          {msg.content}
-                        </div>
-                      ) : (
-                        <MarkdownRenderer
-                          content={msg.content || (streaming ? 'Thinking...' : '')}
-                          onCitationClick={(idx) =>
-                            openCitationFromMessage(msg.citations, idx)
-                          }
-                        />
-                      )}
+                        {msg.role === 'user' ? (
+                          <div className="text-sm whitespace-pre-wrap break-words">
+                            {msg.content}
+                          </div>
+                        ) : (
+                          <MarkdownRenderer
+                            content={msg.content || (streaming ? 'Thinking...' : '')}
+                            onCitationClick={(idx) =>
+                              openCitationFromMessage(msg.citations, idx)
+                            }
+                          />
+                        )}
 
-                      {msg.role === 'assistant' && msg.citations.length > 0 && (
-                        <div className="mt-3 pt-2.5 border-t border-[#1f2937] flex flex-wrap gap-1.5">
-                          {msg.citations.map((cit) => (
-                            <button
-                              key={`${msg.id}-cit-${cit.index}`}
-                              type="button"
-                              onClick={() =>
-                                openCitationFromMessage(msg.citations, cit.index)
-                              }
-                              className="px-2 py-0.5 text-[11px] text-slate-300 hover:border-blue-500 hover:text-white cursor-pointer"
-                            >
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                        {msg.role === 'assistant' && msg.citations.length > 0 && (
+                          <div className="mt-3 pt-2.5 border-t border-[#1f2937] flex flex-wrap gap-1.5">
+                            {msg.citations.map((cit) => (
+                              <button
+                                key={`${msg.id}-cit-${cit.index}`}
+                                type="button"
+                                onClick={() =>
+                                  openCitationFromMessage(msg.citations, cit.index)
+                                }
+                                className="px-2 py-0.5 text-[11px] text-slate-300 hover:border-blue-500 hover:text-white cursor-pointer"
+                              >
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
                   ))
                 )}
                 <div ref={bottomRef} />

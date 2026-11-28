@@ -13,6 +13,8 @@ export interface CollectionSelectorProps {
   onSelectCollection: (id: string) => void;
   disabled?: boolean;
   placement?: 'top' | 'bottom';
+  align?: 'left' | 'right';
+  variant?: 'default' | 'glass';
   onManageCollections?: () => void;
 }
 
@@ -31,6 +33,8 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
   onSelectCollection,
   disabled = false,
   placement = 'top',
+  align = 'right',
+  variant = 'default',
   onManageCollections,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -158,8 +162,34 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
     }
   };
 
+  const horizontalAlignClass = align === 'left' ? 'left-0' : 'right-0';
   const popoverPlacementClass =
-    placement === 'top' ? 'bottom-full right-0 mb-2.5' : 'top-full right-0 mt-2';
+    placement === 'top'
+      ? `bottom-full ${horizontalAlignClass} mb-2.5`
+      : `top-full ${horizontalAlignClass} mt-2`;
+
+  const isGlass = variant === 'glass';
+  const triggerClass = isGlass
+    ? `inline-flex items-center gap-2 rounded-full border pl-3.5 pr-3 py-2 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+        open
+          ? 'bg-white/[0.1] border-emerald-400/40'
+          : 'bg-[#0f1116]/75 border-white/[0.12] hover:border-emerald-400/35 hover:bg-white/[0.06]'
+      }`
+    : `inline-flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+        open ? 'bg-[#2a2a2a]' : 'bg-transparent hover:bg-[#2a2a2a]'
+      }`;
+  const popoverSurfaceClass = isGlass
+    ? 'bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.10)]'
+    : 'bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/60';
+  const optionHoverClass = isGlass
+    ? 'bg-white/[0.08]'
+    : 'bg-[#2a2a2a]';
+  const optionInactiveHoverClass = isGlass
+    ? 'hover:bg-white/[0.08]'
+    : 'hover:bg-[#2a2a2a]';
+  const badgeSurfaceClass = isGlass
+    ? 'bg-white/[0.08] text-slate-300'
+    : 'bg-[#2e2e2e] text-slate-300';
 
   return (
     <div
@@ -176,8 +206,7 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
         aria-controls={open ? listboxId : undefined}
         aria-label="เลือกชุดข้อมูล"
         onClick={() => (open ? closeMenu(false) : openMenu())}
-        className={`inline-flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${open ? 'bg-[#2a2a2a]' : 'bg-transparent hover:bg-[#2a2a2a]'
-          }`}
+        className={triggerClass}
       >
         <span className="max-w-[160px] truncate">
           {activeCollection?.name ?? 'ไม่มีชุดข้อมูล'}
@@ -190,7 +219,7 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
 
       {open && (
         <div
-          className={`absolute ${popoverPlacementClass} z-50 w-72 sm:w-80 rounded-[20px] bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/60 p-2 animate-popover-up`}
+          className={`absolute ${popoverPlacementClass} z-50 w-72 sm:w-80 rounded-[20px] ${popoverSurfaceClass} p-2 animate-popover-up`}
         >
           <div
             id={listboxId}
@@ -213,8 +242,9 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
                   aria-selected={isSelected}
                   onMouseEnter={() => setFocusedIndex(index)}
                   onClick={() => selectCollectionById(collection.id, true)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${isFocused ? 'bg-[#2a2a2a]' : 'hover:bg-[#2a2a2a]'
-                    }`}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${
+                    isFocused ? optionHoverClass : optionInactiveHoverClass
+                  }`}
                 >
                   <span className="w-4 shrink-0 flex items-center justify-center">
                     {isSelected ? (
@@ -231,7 +261,7 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
 
                   </span>
 
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#2e2e2e] text-[11px] font-medium text-slate-300 shrink-0">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${badgeSurfaceClass}`}>
                     {collection.document_count} เอกสาร
                   </span>
                 </button>
@@ -240,7 +270,7 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
           </div>
 
           {onManageCollections && (
-            <div className="mt-1.5 pt-1.5 border-t border-[#2c2c2c]">
+            <div className={`mt-1.5 pt-1.5 border-t ${isGlass ? 'border-white/[0.08]' : 'border-[#2c2c2c]'}`}>
               <button
                 ref={footerButtonRef}
                 type="button"
@@ -248,7 +278,9 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
                   closeMenu(false);
                   onManageCollections();
                 }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[#2f2f2f] text-[13px] font-medium text-slate-100 transition-colors cursor-pointer"
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium text-slate-100 transition-colors cursor-pointer ${
+                  isGlass ? 'hover:bg-white/[0.08]' : 'hover:bg-[#2f2f2f]'
+                }`}
               >
                 <span className="pl-7">จัดการชุดข้อมูล</span>
                 <ChevronRightIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
