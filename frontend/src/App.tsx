@@ -131,6 +131,7 @@ export function App() {
             collections={collections}
             activeCollectionId={activeCollectionId}
             onSelectCollection={handleSelectCollection}
+            onManageCollections={() => handleSelectTab('kb')}
             sessions={displayedSessions}
             activeSessionId={activeSessionId}
             newChatNonce={newChatNonce}
