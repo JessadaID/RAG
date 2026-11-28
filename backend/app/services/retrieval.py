@@ -49,8 +49,16 @@ HYBRID_RRF_SQL = text(
     fused AS (
         SELECT
             COALESCE(v.id, t.id) AS child_id,
-            COALESCE(:dense_weight / (:rrf_k + v.rank_vector), 0.0)
-            + COALESCE(:lexical_weight / (:rrf_k + t.rank_text), 0.0) AS rrf_score
+            COALESCE(
+                CAST(:dense_weight AS double precision)
+                / CAST(:rrf_k + v.rank_vector AS double precision),
+                0.0
+            )
+            + COALESCE(
+                CAST(:lexical_weight AS double precision)
+                / CAST(:rrf_k + t.rank_text AS double precision),
+                0.0
+            ) AS rrf_score
         FROM vector_search v
         FULL OUTER JOIN text_search t ON v.id = t.id
     )

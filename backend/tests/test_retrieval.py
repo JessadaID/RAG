@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from app.providers.base import RerankCandidate, RerankResult
 from app.providers.reranker import DisabledReranker
-from app.services.retrieval import RetrievalService, deduplicate_parent_rows
+from app.services.retrieval import HYBRID_RRF_SQL, RetrievalService, deduplicate_parent_rows
 
 
 def test_deduplicate_parent_rows_keeps_highest_scoring_child() -> None:
@@ -80,3 +80,11 @@ async def test_retrieval_empty_query_returns_empty() -> None:
     service = RetrievalService(_FakeEmbedding(), DisabledReranker())
     result = await service.search(None, uuid4(), "   ")  # type: ignore[arg-type]
     assert result == []
+
+
+def test_hybrid_rrf_sql_casts_weights_to_float() -> None:
+    sql_text = HYBRID_RRF_SQL.text
+    assert "CAST(:dense_weight AS double precision)" in sql_text
+    assert "CAST(:lexical_weight AS double precision)" in sql_text
+    assert "CAST(:rrf_k + v.rank_vector AS double precision)" in sql_text
+    assert "CAST(:rrf_k + t.rank_text AS double precision)" in sql_text

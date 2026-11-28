@@ -307,15 +307,18 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
             )}
           </div>
         ) : (
-          <>
-            <header className="h-14 px-5 bg-transparent flex items-center shrink-0">
-              <div className="text-sm font-semibold text-slate-100 truncate">
+          <div className="flex-1 min-h-0 relative flex flex-col">
+            <header className="absolute inset-x-0 top-0 z-10 h-16 px-5 pb-2 flex items-center pointer-events-none">
+              <div
+                aria-hidden="true"
+                className="composer-top-blur absolute inset-0 pointer-events-none"
+              />
+              <div className="relative z-10 text-sm font-semibold text-slate-100 truncate">
                 {activeSession?.title ?? 'แชทใหม่'}
               </div>
             </header>
 
-            <div className="flex-1 min-h-0 relative flex flex-col">
-              <div className="flex-1 overflow-y-auto px-6 pt-4 pb-32">
+            <div className="flex-1 overflow-y-auto px-6 pt-20 pb-32">
               <div className="max-w-3xl mx-auto space-y-5">
                 {messages.map((msg) => (
                   <div
@@ -323,20 +326,16 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                     className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-3xl rounded-lg px-4 py-3 border ${msg.role === 'user'
-                        ? 'bg-[#1e3a8a] border-[#1d4ed8] text-slate-100'
-                        : 'bg-[#111827] border-[#1f2937] text-slate-200 w-full'
+                      className={`px-4 py-3 ${msg.role === 'user'
+                        ? 'bg-[#1f1f1f] text-slate-50 rounded-3xl max-w-[75%]'
+                        : 'text-slate-200 w-full max-w-3xl'
                         }`}
                     >
                       {msg.role === 'assistant' && msg.rewritten_query && (
-                        <div className="mb-2 pb-1.5 border-b border-[#1f2937] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                          <span className="truncate">
-                            Search query:{' '}
-                            <code className="text-slate-300">{msg.rewritten_query}</code>
-                          </span>
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                           <div className="flex items-center gap-2 shrink-0">
                             {msg.cache_hit && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
+                              <span className="">
                                 Cache Hit
                               </span>
                             )}
@@ -346,7 +345,9 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                       )}
 
                       {msg.role === 'user' ? (
-                        <div className="text-sm whitespace-pre-wrap">{msg.content}</div>
+                        <div className="text-sm whitespace-pre-wrap break-words">
+                          {msg.content}
+                        </div>
                       ) : (
                         <MarkdownRenderer
                           content={msg.content || (streaming ? 'Thinking...' : '')}
@@ -365,9 +366,8 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                               onClick={() =>
                                 openCitationFromMessage(msg.citations, cit.index)
                               }
-                              className="px-2 py-0.5 text-[11px] rounded bg-[#0f172a] border border-[#334155] text-slate-300 hover:border-blue-500 hover:text-white"
+                              className="px-2 py-0.5 text-[11px] text-slate-300 hover:border-blue-500 hover:text-white cursor-pointer"
                             >
-                              [{cit.index}] {cit.filename} (p.{cit.page_number})
                             </button>
                           ))}
                         </div>
@@ -379,36 +379,35 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               </div>
             </div>
 
-              <div className="absolute inset-x-0 bottom-0 z-10 px-6 pb-5 pt-10 pointer-events-none">
-                <div
-                  aria-hidden="true"
-                  className="composer-bottom-blur absolute inset-0 pointer-events-none"
-                />
-                <div className="relative z-10">
-                  {error && (
-                    <div className="max-w-3xl w-full mx-auto mb-2 pointer-events-auto">
-                      <div className="px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
-                        {error}
-                      </div>
+            <div className="absolute inset-x-0 bottom-0 z-10 px-6 pb-5 pt-10 pointer-events-none">
+              <div
+                aria-hidden="true"
+                className="composer-bottom-blur absolute inset-0 pointer-events-none"
+              />
+              <div className="relative z-10">
+                {error && (
+                  <div className="max-w-3xl w-full mx-auto mb-2 pointer-events-auto">
+                    <div className="px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+                      {error}
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  <ChatComposer
-                    value={input}
-                    onChange={setInput}
-                    onSubmit={() => void submitQuestion()}
-                    onStop={handleStop}
-                    streaming={streaming}
-                    collections={collections}
-                    activeCollectionId={activeCollectionId}
-                    onSelectCollection={onSelectCollection}
-                    textareaRef={inputRef}
-                    className="w-full max-w-3xl mx-auto pointer-events-auto"
-                  />
-                </div>
+                <ChatComposer
+                  value={input}
+                  onChange={setInput}
+                  onSubmit={() => void submitQuestion()}
+                  onStop={handleStop}
+                  streaming={streaming}
+                  collections={collections}
+                  activeCollectionId={activeCollectionId}
+                  onSelectCollection={onSelectCollection}
+                  textareaRef={inputRef}
+                  className="w-full max-w-3xl mx-auto pointer-events-auto"
+                />
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
 
@@ -422,6 +421,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
           setDrawerState((prev) => ({ ...prev, active: null }))
         }
       />
-    </div>
+    </div >
   );
 };

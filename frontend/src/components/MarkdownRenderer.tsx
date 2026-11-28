@@ -9,6 +9,7 @@ import remarkMath from 'remark-math';
 interface MarkdownRendererProps {
   content: string;
   onCitationClick?: (index: number) => void;
+  className?: string;
 }
 
 const SANITIZE_SCHEMA = {
@@ -51,11 +52,15 @@ function injectCitationLinks(markdown: string, enabled: boolean): string {
   return markdown.replace(/\[(\d+)\](?!\()/g, '[$1](#cite-$1)');
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, onCitationClick }) => {
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
+  content,
+  onCitationClick,
+  className = '',
+}) => {
   const processed = injectCitationLinks(content, Boolean(onCitationClick));
 
   return (
-    <div className="rag-markdown">
+    <div className={className ? `rag-markdown ${className}` : 'rag-markdown'}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[
@@ -71,7 +76,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, onC
                 <button
                   type="button"
                   onClick={() => onCitationClick(index)}
-                  className="inline-flex items-center px-1.5 py-0.5 mx-0.5 text-xs font-semibold rounded bg-[#1d4ed8] text-white hover:bg-[#2563eb] align-baseline cursor-pointer"
+                  className="inline-flex items-center px-1.5 py-0.5 mx-0.5 text-xs font-semibold rounded-full bg-blue-600 text-white hover:bg-[#2f2f2f] align-baseline cursor-pointer"
                 >
                   [{children}]
                 </button>

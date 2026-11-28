@@ -13,20 +13,15 @@ interface CitationDrawerProps {
 
 export const CitationDrawer: React.FC<CitationDrawerProps> = ({
   citation,
-  allCitations,
-  onSelectCitation,
   onClose,
 }) => {
   if (!citation) return null;
 
   return (
-    <aside className="w-96 shrink-0 bg-[#111827] border-l border-[#1f2937] flex flex-col h-full">
-      <div className="h-14 px-4 border-b border-[#1f2937] flex items-center justify-between">
+    <aside className="w-96 shrink-0 bg-[#1f1f1f] border-l border-[#1f2937] flex flex-col h-full">
+      <div className="h-14 px-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="px-2 py-0.5 text-xs font-semibold rounded bg-[#1d4ed8] text-white">
-            [{citation.index}]
-          </span>
-          <span className="text-sm font-semibold text-slate-100">Source Citation</span>
+          <span className="text-sm font-semibold text-slate-100">แหล่งข้อมูล</span>
         </div>
         <button
           type="button"
@@ -38,46 +33,28 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({
         </button>
       </div>
 
-      {allCitations.length > 1 && (
-        <div className="px-4 py-2 border-b border-[#1f2937] flex flex-wrap gap-1.5">
-          {allCitations.map((item) => (
-            <button
-              key={`${item.index}-${item.document_id}`}
-              type="button"
-              onClick={() => onSelectCitation(item)}
-              className={`px-2 py-0.5 text-xs rounded border ${
-                item.index === citation.index
-                  ? 'bg-[#1d4ed8] border-[#2563eb] text-white'
-                  : 'bg-[#0f172a] border-[#334155] text-slate-300 hover:bg-[#1e293b]'
-              }`}
-            >
-              [{item.index}] p.{item.page_number}
-            </button>
-          ))}
-        </div>
-      )}
 
-      <div className="p-4 space-y-4 overflow-y-auto flex-1">
-        <div className="bg-[#0f172a] border border-[#1e293b] rounded p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-medium text-slate-100 break-all">
-              <FileIcon className="w-4 h-4 shrink-0 text-blue-400" />
+
+      <div className="px-4 space-y-4 overflow-y-auto flex-1 ">
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2 ">
+            <div className="flex items-center gap-2 text-sm font-medium text-slate-100 break-all ">
+              <FileIcon className="w-4 h-4 shrink-0 text-blue-500" />
               <span>{citation.filename}</span>
             </div>
             <a
               href={api.getDocumentDownloadUrl(citation.document_id)}
-              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-[#1e293b] text-slate-200 hover:bg-[#334155]"
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-[#2f2f2f] text-slate-200 hover:bg-[#0f0f0f]"
             >
               <DownloadIcon className="w-3.5 h-3.5" />
-              <span>PDF</span>
             </a>
           </div>
           <div className="text-xs text-slate-400 flex flex-wrap gap-3">
             <span>
-              Page {citation.page_number}
+              หน้า {citation.page_number}
               {citation.page_end !== citation.page_number ? `–${citation.page_end}` : ''}
             </span>
-            <span>Score: {citation.score.toFixed(4)}</span>
+            <span>ความเกี่ยวข้อง : {(citation.score * 100).toFixed(4)}%</span>
           </div>
           {citation.heading_path && (
             <div className="text-xs text-blue-300 bg-[#111827] border border-[#1f2937] rounded px-2 py-1">
@@ -87,11 +64,14 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({
         </div>
 
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            Full Parent Section Context
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-50 mb-2 border-t border-slate-800 pt-2">
+            รายระเอียดที่เกี่ยวข้องทั้งหมด
           </div>
-          <div className="bg-[#0f172a] border border-[#1e293b] rounded p-3">
-            <MarkdownRenderer content={citation.parent_content} />
+          <div className="p-3">
+            <MarkdownRenderer
+              content={citation.parent_content}
+              className="text-xs leading-relaxed"
+            />
           </div>
         </div>
       </div>
