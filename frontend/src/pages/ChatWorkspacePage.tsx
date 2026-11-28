@@ -14,6 +14,7 @@ interface ChatWorkspacePageProps {
   collections: Collection[];
   activeCollectionId: string;
   onSelectCollection: (id: string) => void;
+  onManageCollections?: () => void;
   sessions: ChatSession[];
   activeSessionId: string;
   newChatNonce: number;
@@ -25,6 +26,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   collections,
   activeCollectionId,
   onSelectCollection,
+  onManageCollections,
   sessions,
   activeSessionId,
   newChatNonce,
@@ -297,6 +299,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               collections={collections}
               activeCollectionId={activeCollectionId}
               onSelectCollection={onSelectCollection}
+              onManageCollections={onManageCollections}
               textareaRef={inputRef}
               className="w-full max-w-2xl"
             />
@@ -379,7 +382,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               </div>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 z-10 px-6 pb-5 pt-10 pointer-events-none">
+            <div className="absolute inset-x-0 bottom-0 z-20 px-6 pb-5 pt-10 pointer-events-none">
               <div
                 aria-hidden="true"
                 className="composer-bottom-blur absolute inset-0 pointer-events-none"
@@ -402,6 +405,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                   collections={collections}
                   activeCollectionId={activeCollectionId}
                   onSelectCollection={onSelectCollection}
+                  onManageCollections={onManageCollections}
                   textareaRef={inputRef}
                   className="w-full max-w-3xl mx-auto pointer-events-auto"
                 />

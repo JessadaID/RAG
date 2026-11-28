@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import type { Collection } from '../types';
-import { ArrowUpIcon, ChevronDownIcon, StopIcon } from './Icons';
+import { CollectionSelector } from './CollectionSelector';
+import { ArrowUpIcon, StopIcon } from './Icons';
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
 const IME_COMPOSING_KEY_CODE = 229;
@@ -14,6 +15,7 @@ export interface ChatComposerProps {
   collections: Collection[];
   activeCollectionId: string;
   onSelectCollection: (id: string) => void;
+  onManageCollections?: () => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   placeholder?: string;
   className?: string;
@@ -32,6 +34,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   collections,
   activeCollectionId,
   onSelectCollection,
+  onManageCollections,
   textareaRef,
   placeholder = 'ถามเกี่ยวกับชุดความรู้นี้...',
   className = '',
@@ -80,32 +83,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         />
 
         <div className="flex items-center gap-1.5 shrink-0 pb-0.5">
-          <div className="relative flex items-center">
-            <select
-              aria-label="เลือกชุดความรู้"
-              value={activeCollectionId}
-              disabled={streaming || collections.length === 0}
-              onChange={(e) => onSelectCollection(e.target.value)}
-              className="appearance-none bg-transparent hover:bg-[#2a2a2a] rounded-full pl-3 pr-7 py-1.5 text-xs text-slate-200 cursor-pointer focus:outline-none disabled:opacity-50 max-w-[180px] truncate transition-colors"
-            >
-              {collections.length === 0 ? (
-                <option value="" className="bg-[#1f1f1f] text-slate-400">
-                  ไม่มีชุดความรู้
-                </option>
-              ) : (
-                collections.map((c) => (
-                  <option
-                    key={c.id}
-                    value={c.id}
-                    className="bg-[#1f1f1f] text-slate-100"
-                  >
-                    {c.name} ({c.document_count})
-                  </option>
-                ))
-              )}
-            </select>
-            <ChevronDownIcon className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5" />
-          </div>
+          <CollectionSelector
+            collections={collections}
+            activeCollectionId={activeCollectionId}
+            onSelectCollection={onSelectCollection}
+            disabled={streaming}
+            placement="top"
+            onManageCollections={onManageCollections}
+          />
 
           {streaming ? (
             <button
