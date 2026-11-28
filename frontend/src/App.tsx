@@ -194,7 +194,7 @@ export function App() {
   const displayedSessions = activeCollectionId ? sessions : [];
 
   return (
-    <div className="h-screen w-screen flex bg-[#0b0f19] text-slate-100 overflow-hidden">
+    <div className="h-screen w-screen flex bg-[#0f0f0f] text-slate-100 overflow-hidden">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}

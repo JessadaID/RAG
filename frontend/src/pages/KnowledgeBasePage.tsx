@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { AuroraPageShell } from '../components/AuroraPageShell';
+import { CollectionSelector } from '../components/CollectionSelector';
 import {
   DownloadIcon,
   EyeIcon,
@@ -13,12 +15,149 @@ import { OcrPreviewModal } from '../components/OcrPreviewModal';
 import { useModal } from '../context/modalContext';
 import type { Collection, DocumentItem, DocumentProgress } from '../types';
 
+const POLL_INTERVAL_MS = 1500;
+const MIN_PROGRESS_PERCENT = 5;
+const BYTES_PER_KB = 1024;
+const ACTIVE_STATUSES = new Set(['queued', 'processing']);
+
 interface KnowledgeBasePageProps {
   collections: Collection[];
   activeCollectionId: string;
   onSelectCollection: (id: string) => void;
   onRefreshCollections: () => Promise<void>;
 }
+
+const DocumentStatusCell: React.FC<{
+  doc: DocumentItem;
+  progress?: DocumentProgress;
+}> = ({ doc, progress }) => {
+  if (ACTIVE_STATUSES.has(doc.status)) {
+    const percent = progress?.percent ?? 0;
+    const barWidth = Math.max(percent, MIN_PROGRESS_PERCENT);
+    const label =
+      progress?.message ||
+      (doc.status === 'queued' ? 'อยู่ในคิวประมวลผล' : 'กำลังประมวลผล');
+
+    return (
+      <div className="w-48 space-y-1.5">
+        <div className="flex justify-between gap-2 text-[11px] text-emerald-300">
+          <span className="truncate">{label}</span>
+          <span className="tabular-nums shrink-0">{percent}%</span>
+        </div>
+        <div className="h-1.5 bg-white/[0.08] rounded-full overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-300"
+            style={{ width: `${barWidth}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (doc.status === 'ready') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-400/30 text-[11px] font-medium text-emerald-300">
+        <span
+          aria-hidden="true"
+          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+        />
+        <span>พร้อมใช้งาน</span>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/12 border border-red-400/30 text-[11px] font-medium text-red-300"
+      title={doc.error_message ?? ''}
+    >
+      <span
+        aria-hidden="true"
+        className="w-1.5 h-1.5 rounded-full bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.75)]"
+      />
+      <span>ล้มเหลว</span>
+    </span>
+  );
+};
+
+interface DocumentTableRowProps {
+  doc: DocumentItem;
+  progress?: DocumentProgress;
+  onPreview: (doc: DocumentItem) => void;
+  onReindex: (docId: string) => void;
+  onDelete: (doc: DocumentItem) => void;
+}
+
+const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
+  doc,
+  progress,
+  onPreview,
+  onReindex,
+  onDelete,
+}) => {
+  const isActive = ACTIVE_STATUSES.has(doc.status);
+  const sizeKb = (doc.file_size_bytes / BYTES_PER_KB).toFixed(1);
+
+  return (
+    <tr className="hover:bg-white/[0.03] transition-colors">
+      <td className="px-5 py-3.5 text-slate-100 font-medium">
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-full bg-white/[0.06] border border-white/[0.08] flex items-center justify-center shrink-0">
+            <FileIcon className="w-3.5 h-3.5 text-emerald-300" />
+          </div>
+          <span className="truncate max-w-xs">{doc.filename}</span>
+        </div>
+      </td>
+      <td className="px-4 py-3.5">
+        <DocumentStatusCell doc={doc} progress={progress} />
+      </td>
+      <td className="px-4 py-3.5 text-slate-300 tabular-nums">{doc.page_count}</td>
+      <td className="px-4 py-3.5 text-slate-300 tabular-nums">{doc.chunk_count}</td>
+      <td className="px-4 py-3.5 text-slate-400 tabular-nums">{sizeKb} KB</td>
+      <td className="px-5 py-3.5 text-right">
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onPreview(doc)}
+            disabled={doc.page_count === 0}
+            className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+            title="ดูผลสกัด OCR Markdown"
+          >
+            <EyeIcon className="w-3.5 h-3.5" />
+            <span>ดู OCR</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onReindex(doc.id)}
+            disabled={isActive || doc.page_count === 0}
+            className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+            title="แบ่ง Chunk และสร้าง Vector Index ใหม่จาก Markdown ที่บันทึกไว้"
+          >
+            <RefreshIcon className="w-3.5 h-3.5" />
+            <span>Re-index</span>
+          </button>
+          <a
+            href={api.getDocumentDownloadUrl(doc.id)}
+            className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-slate-200 transition-colors"
+            title="ดาวน์โหลดไฟล์ PDF ต้นฉบับ"
+            aria-label={`ดาวน์โหลด ${doc.filename}`}
+          >
+            <DownloadIcon className="w-3.5 h-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={() => onDelete(doc)}
+            className="p-1.5 rounded-full bg-white/[0.06] hover:bg-red-500/20 border border-white/[0.09] hover:border-red-500/35 text-slate-300 hover:text-red-200 transition-colors cursor-pointer"
+            title="ลบเอกสาร"
+            aria-label={`ลบเอกสาร ${doc.filename}`}
+          >
+            <TrashIcon className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+};
 
 export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   collections,
@@ -63,9 +202,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
 
   // Poll progress for queued/processing documents
   useEffect(() => {
-    const activeDocs = documents.filter(
-      (d) => d.status === 'queued' || d.status === 'processing'
-    );
+    const activeDocs = documents.filter((d) => ACTIVE_STATUSES.has(d.status));
     if (activeDocs.length === 0) return;
 
     const timer = window.setInterval(async () => {
@@ -89,7 +226,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
         await loadDocuments();
         await onRefreshCollections();
       }
-    }, 1500);
+    }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
   }, [documents, loadDocuments, onRefreshCollections]);
@@ -175,58 +312,59 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   const activeCollection = collections.find((c) => c.id === activeCollectionId);
 
   return (
-    <div className="h-full overflow-y-auto p-6 bg-[#0b0f19]">
-      <div className="max-w-6xl mx-auto space-y-6">
+    <>
+      <AuroraPageShell maxWidthClass="max-w-6xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-lg font-semibold text-slate-100">Knowledge Base</h1>
-            <p className="text-xs text-slate-400">
-              Upload PDFs for OpenThai 2.1 OCR Markdown extraction, Local Disk persistence, and
-              pgvector hybrid indexing.
-            </p>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-100 drop-shadow-[0_2px_16px_rgba(16,185,129,0.14)]">
+              ฐานความรู้
+            </h1>
+
           </div>
           <form onSubmit={handleCreateCollection} className="flex items-center gap-2">
             <input
               type="text"
               value={newColName}
               onChange={(e) => setNewColName(e.target.value)}
-              placeholder="New collection name..."
-              className="bg-[#111827] border border-[#334155] rounded px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+              placeholder="ชื่อชุดข้อมูลใหม่..."
+              className="aurora-input rounded-full px-4 py-2 text-xs placeholder-slate-500 w-48 sm:w-56"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium inline-flex items-center gap-1"
+              className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              <span>Create</span>
+              <span>สร้างชุดข้อมูล</span>
             </button>
           </form>
         </div>
 
         {/* Collection selector bar */}
-        <div className="bg-[#111827] border border-[#1f2937] rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-slate-400">Active Collection:</span>
-            <select
-              value={activeCollectionId}
-              onChange={(e) => onSelectCollection(e.target.value)}
-              className="bg-[#0b0f19] border border-[#334155] rounded px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:border-blue-500"
-            >
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.document_count} docs)
-                </option>
-              ))}
-            </select>
+        <div className="aurora-glass-card rounded-[20px] p-4 flex flex-wrap items-center justify-between gap-3 relative z-20">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-medium text-slate-400">ชุดข้อมูลที่ใช้งาน:</span>
+            <CollectionSelector
+              collections={collections}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={onSelectCollection}
+              variant="glass"
+              placement="bottom"
+              align="left"
+            />
+            {activeCollection && (
+              <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] text-slate-300 tabular-nums">
+                {activeCollection.document_count} เอกสาร
+              </span>
+            )}
           </div>
           {activeCollection && activeCollection.slug !== 'general' && (
             <button
               type="button"
               onClick={handleDeleteCollection}
-              className="px-2.5 py-1.5 rounded border border-red-900 bg-red-950/60 hover:bg-red-900 text-red-200 text-xs inline-flex items-center gap-1.5"
+              className="px-3.5 py-1.5 rounded-full border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <TrashIcon className="w-3.5 h-3.5" />
-              <span>Delete Collection</span>
+              <span>ลบชุดข้อมูล</span>
             </button>
           )}
         </div>
@@ -243,11 +381,10 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
             setDragOver(false);
             handleUploadFiles(e.dataTransfer.files);
           }}
-          className={`block border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
-            dragOver
-              ? 'border-blue-500 bg-[#172554]/30'
-              : 'border-[#334155] bg-[#111827] hover:border-slate-500'
-          }`}
+          className={`aurora-glass-card block border-2 border-dashed rounded-[24px] p-8 text-center cursor-pointer transition-all ${dragOver
+            ? 'border-emerald-400/60 bg-emerald-500/[0.07] shadow-[0_0_32px_rgba(16,185,129,0.14)]'
+            : 'border-white/[0.14] hover:border-emerald-400/40 hover:bg-white/[0.03]'
+            }`}
         >
           <input
             type="file"
@@ -256,148 +393,77 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
             className="hidden"
             onChange={(e) => handleUploadFiles(e.target.files)}
           />
-          <UploadIcon className="w-7 h-7 mx-auto text-blue-400 mb-2" />
+          <div className="w-12 h-12 rounded-full bg-white/[0.06] border border-white/[0.10] mx-auto mb-3 flex items-center justify-center">
+            <UploadIcon className="w-5 h-5 text-emerald-300" />
+          </div>
           <div className="text-sm font-medium text-slate-100">
-            {uploading ? 'Uploading PDF to ARQ queue...' : 'Drop PDF files here or click to browse'}
+            {uploading
+              ? 'กำลังอัปโหลดไฟล์ PDF เข้าสู่คิวประมวลผล ARQ...'
+              : 'ลากไฟล์ PDF มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์'}
           </div>
           <div className="text-xs text-slate-400 mt-1">
-            Processed asynchronously via OpenThai 2.1 OCR Markdown (max 50 MB per file)
+            ประมวลผลแบบอะซิงโครนัส (ขนาดไม่เกิน 50 MB ต่อไฟล์)
           </div>
         </label>
 
         {error && (
-          <div className="px-3.5 py-2.5 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+          <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
             {error}
           </div>
         )}
 
         {/* Document List Table */}
-        <div className="bg-[#111827] border border-[#1f2937] rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#1f2937] flex items-center justify-between">
+        <div className="aurora-glass-card rounded-[24px] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-100">
-              Documents ({documents.length})
+              เอกสารทั้งหมด ({documents.length})
             </span>
             <button
               type="button"
               onClick={loadDocuments}
-              className="text-xs text-slate-300 hover:text-white inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-xs text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>Refresh</span>
+              <span>รีเฟรช</span>
             </button>
           </div>
 
           {documents.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No documents in this collection yet.
+            <div className="p-10 text-center text-xs text-slate-400">
+              ยังไม่มีเอกสารในชุดข้อมูลนี้ อัปโหลดไฟล์ PDF ด้านบนเพื่อเริ่มต้น
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#0f172a] text-slate-400 border-b border-[#1f2937]">
+                <thead className="aurora-glass-panel text-slate-400 border-b border-white/[0.08]">
                   <tr>
-                    <th className="px-4 py-2.5 font-medium">Document</th>
-                    <th className="px-4 py-2.5 font-medium">Status & Progress</th>
-                    <th className="px-4 py-2.5 font-medium">Pages</th>
-                    <th className="px-4 py-2.5 font-medium">Chunks</th>
-                    <th className="px-4 py-2.5 font-medium">Size</th>
-                    <th className="px-4 py-2.5 font-medium text-right">Actions</th>
+                    <th className="px-5 py-3 font-medium">เอกสาร</th>
+                    <th className="px-4 py-3 font-medium">สถานะและความคืบหน้า</th>
+                    <th className="px-4 py-3 font-medium">จำนวนหน้า</th>
+                    <th className="px-4 py-3 font-medium">Chunks</th>
+                    <th className="px-4 py-3 font-medium">ขนาดไฟล์</th>
+                    <th className="px-5 py-3 font-medium text-right">จัดการ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1f2937]">
-                  {documents.map((doc) => {
-                    const prog = progressMap[doc.id];
-                    const isActive = doc.status === 'queued' || doc.status === 'processing';
-                    return (
-                      <tr key={doc.id} className="hover:bg-[#0f172a]/70">
-                        <td className="px-4 py-3 text-slate-100 font-medium">
-                          <div className="flex items-center gap-2">
-                            <FileIcon className="w-4 h-4 text-blue-400 shrink-0" />
-                            <span className="truncate max-w-xs">{doc.filename}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          {isActive ? (
-                            <div className="w-48 space-y-1">
-                              <div className="flex justify-between text-[11px] text-blue-300">
-                                <span>{prog?.message || doc.status}</span>
-                                <span>{prog?.percent ?? 0}%</span>
-                              </div>
-                              <div className="h-1.5 bg-[#1e293b] rounded overflow-hidden">
-                                <div
-                                  className="h-full bg-[#2563eb] transition-all"
-                                  style={{ width: `${prog?.percent ?? 5}%` }}
-                                />
-                              </div>
-                            </div>
-                          ) : doc.status === 'ready' ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
-                              ready
-                            </span>
-                          ) : (
-                            <span
-                              className="px-2 py-0.5 rounded bg-red-950 border border-red-800 text-red-300"
-                              title={doc.error_message ?? ''}
-                            >
-                              failed
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-slate-300">{doc.page_count}</td>
-                        <td className="px-4 py-3 text-slate-300">{doc.chunk_count}</td>
-                        <td className="px-4 py-3 text-slate-400">
-                          {(doc.file_size_bytes / 1024).toFixed(1)} KB
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewDoc(doc)}
-                              disabled={doc.page_count === 0}
-                              className="px-2 py-1 rounded bg-[#1e293b] hover:bg-[#334155] disabled:opacity-40 text-slate-200 inline-flex items-center gap-1"
-                              title="Preview OCR Markdown"
-                            >
-                              <EyeIcon className="w-3.5 h-3.5" />
-                              <span>OCR</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleReindex(doc.id)}
-                              disabled={isActive || doc.page_count === 0}
-                              className="px-2 py-1 rounded bg-[#1e293b] hover:bg-[#334155] disabled:opacity-40 text-slate-200 inline-flex items-center gap-1"
-                              title="Re-chunk & Re-embed from saved Markdown"
-                            >
-                              <RefreshIcon className="w-3.5 h-3.5" />
-                              <span>Re-index</span>
-                            </button>
-                            <a
-                              href={api.getDocumentDownloadUrl(doc.id)}
-                              className="p-1.5 rounded bg-[#1e293b] hover:bg-[#334155] text-slate-200"
-                              title="Download Original PDF"
-                            >
-                              <DownloadIcon className="w-3.5 h-3.5" />
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDoc(doc)}
-                              className="p-1.5 rounded bg-[#1e293b] hover:bg-red-900 text-slate-300 hover:text-white"
-                              title="Delete Document"
-                            >
-                              <TrashIcon className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody className="divide-y divide-white/[0.06]">
+                  {documents.map((doc) => (
+                    <DocumentTableRow
+                      key={doc.id}
+                      doc={doc}
+                      progress={progressMap[doc.id]}
+                      onPreview={setPreviewDoc}
+                      onReindex={handleReindex}
+                      onDelete={handleDeleteDoc}
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
         </div>
-      </div>
+      </AuroraPageShell>
 
       <OcrPreviewModal document={previewDoc} onClose={() => setPreviewDoc(null)} />
-    </div>
+    </>
   );
 };

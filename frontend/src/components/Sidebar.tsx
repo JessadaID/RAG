@@ -32,7 +32,7 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
     { id: 'chat', label: 'แชทใหม่', icon: CreateIcon },
     { id: 'kb', label: 'ฐานความรู้', icon: FolderIcon },
-    { id: 'settings', label: 'ตั่งค่า', icon: SettingsIcon },
+    { id: 'settings', label: 'ตั้งค่า', icon: SettingsIcon },
     { id: 'health', label: 'สถานะระบบ', icon: ActivityIcon },
   ];
 
@@ -113,7 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Unified Primary Navigation */}
-      <nav className="p-3 space-y-1.5 border-b border-[#1f2937]" aria-label="เมนูหลัก">
+      <nav className="p-3 space-y-1.5 border-b border-white/[0.08]" aria-label="เมนูหลัก">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active =
