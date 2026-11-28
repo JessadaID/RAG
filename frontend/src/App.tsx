@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api/client';
 import { Sidebar, type NavTab } from './components/Sidebar';
+import { useModal } from './context/modalContext';
 import { ChatWorkspacePage } from './pages/ChatWorkspacePage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -8,6 +9,7 @@ import { SystemHealthPage } from './pages/SystemHealthPage';
 import type { ChatSession, Collection, ModelSettings } from './types';
 
 export function App() {
+  const modal = useModal();
   const [activeTab, setActiveTab] = useState<NavTab>('chat');
   const [collections, setCollections] = useState<Collection[]>([]);
   const [activeCollectionId, setActiveCollectionId] = useState<string>('');
@@ -107,10 +109,15 @@ export function App() {
       await api.deleteSession(sessionId);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setActiveSessionId((prev) => (prev === sessionId ? '' : prev));
-    } catch {
-      // ignore delete error from sidebar quick action
+    } catch (err) {
+      void modal.info({
+        title: 'ไม่สามารถลบแชทได้',
+        description:
+          (err as Error).message || 'เกิดข้อผิดพลาดระหว่างลบประวัติแชท',
+        confirmLabel: 'ตกลง',
+      });
     }
-  }, []);
+  }, [modal]);
 
   const displayedSessions = activeCollectionId ? sessions : [];
 

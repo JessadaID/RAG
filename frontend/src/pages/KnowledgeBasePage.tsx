@@ -10,6 +10,7 @@ import {
   UploadIcon,
 } from '../components/Icons';
 import { OcrPreviewModal } from '../components/OcrPreviewModal';
+import { useModal } from '../context/modalContext';
 import type { Collection, DocumentItem, DocumentProgress } from '../types';
 
 interface KnowledgeBasePageProps {
@@ -25,6 +26,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   onSelectCollection,
   onRefreshCollections,
 }) => {
+  const modal = useModal();
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, DocumentProgress>>({});
   const [newColName, setNewColName] = useState('');
@@ -110,7 +112,13 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   const handleDeleteCollection = async () => {
     const current = collections.find((c) => c.id === activeCollectionId);
     if (!current || current.slug === 'general') return;
-    if (!window.confirm(`Delete collection "${current.name}" and all its documents?`)) return;
+    const confirmed = await modal.delete({
+      title: 'ลบชุดข้อมูล',
+      description: `ต้องการลบชุดข้อมูล "${current.name}" และเอกสารทั้งหมดในชุดนี้ใช่หรือไม่?`,
+      confirmLabel: 'ลบชุดข้อมูล',
+      cancelLabel: 'ยกเลิก',
+    });
+    if (!confirmed) return;
     try {
       await api.deleteCollection(current.id);
       await onRefreshCollections();
@@ -147,7 +155,13 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   };
 
   const handleDeleteDoc = async (doc: DocumentItem) => {
-    if (!window.confirm(`Delete "${doc.filename}"?`)) return;
+    const confirmed = await modal.delete({
+      title: 'ลบเอกสาร',
+      description: `ต้องการลบไฟล์ "${doc.filename}" ใช่หรือไม่?`,
+      confirmLabel: 'ลบเอกสาร',
+      cancelLabel: 'ยกเลิก',
+    });
+    if (!confirmed) return;
     setError(null);
     try {
       await api.deleteDocument(doc.id);

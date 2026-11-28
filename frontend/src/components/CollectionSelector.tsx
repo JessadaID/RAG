@@ -16,14 +16,6 @@ export interface CollectionSelectorProps {
   onManageCollections?: () => void;
 }
 
-function getCollectionSubtitle(collection: Collection): string {
-  const customDescription = collection.description?.trim();
-  if (customDescription) return customDescription;
-  return collection.document_count > EMPTY_COUNT
-    ? 'พร้อมค้นหาและอ้างอิง'
-    : 'ยังไม่มีเอกสารในชุดข้อมูล';
-}
-
 function getNextOptionIndex(currentIndex: number, delta: number, total: number): number {
   if (total <= EMPTY_COUNT) return FIRST_INDEX;
   return (currentIndex + delta + total) % total;
