@@ -117,3 +117,12 @@ body {
   overflow-y: hidden;
   padding: 0.4rem 0;
 }
+
+/* Progressive bottom blur behind floating chat composer (sharp at top, blurred toward bottom) */
+.composer-bottom-blur {
+  background-color: rgba(15, 15, 15, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.6) 45%, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.6) 45%, black 100%);
+}
