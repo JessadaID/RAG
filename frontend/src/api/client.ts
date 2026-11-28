@@ -12,6 +12,16 @@ import type {
 
 const API_BASE = '/api/v1';
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -28,7 +38,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-json error bodies
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -139,7 +149,7 @@ export async function streamChatMessage(
     } catch {
       // ignore
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
 
   const reader = res.body.getReader();
