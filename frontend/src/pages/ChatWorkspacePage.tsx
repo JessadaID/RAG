@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, streamChatMessage } from '../api/client';
+import { ApiError, api, streamChatMessage } from '../api/client';
 import { ChatComposer } from '../components/ChatComposer';
 import { CitationDrawer } from '../components/CitationDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import type {
   ChatMessage,
   ChatSession,
+  ChatSessionDetail,
   CitationItem,
   Collection,
 } from '../types';
@@ -19,6 +20,8 @@ interface ChatWorkspacePageProps {
   activeSessionId: string;
   newChatNonce: number;
   onSessionCreated: (session: ChatSession) => void;
+  onSessionLoaded?: (detail: ChatSessionDetail) => void;
+  onSessionNotFound?: (sessionId: string) => void;
   onRefreshSessions: () => Promise<void>;
 }
 
@@ -31,12 +34,16 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   activeSessionId,
   newChatNonce,
   onSessionCreated,
+  onSessionLoaded,
+  onSessionNotFound,
   onRefreshSessions,
 }) => {
   const [messageState, setMessageState] = useState<{
     sessionId: string;
+    title: string;
     items: ChatMessage[];
-  }>({ sessionId: '', items: [] });
+    loadError: string | null;
+  }>({ sessionId: '', title: '', items: [], loadError: null });
   const [drawerState, setDrawerState] = useState<{
     sessionId: string;
     active: CitationItem | null;
@@ -46,6 +53,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -87,16 +95,34 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       .getSessionDetail(activeSessionId)
       .then((detail) => {
         if (!cancelled) {
-          setMessageState({ sessionId: activeSessionId, items: detail.messages });
+          setError(null);
+          setMessageState({
+            sessionId: activeSessionId,
+            title: detail.title,
+            items: detail.messages,
+            loadError: null,
+          });
+          onSessionLoaded?.(detail);
         }
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
+        if (cancelled) return;
+        if (err instanceof ApiError && (err.status === 404 || err.status === 422)) {
+          onSessionNotFound?.(activeSessionId);
+          return;
+        }
+        setMessageState({
+          sessionId: activeSessionId,
+          title: '',
+          items: [],
+          loadError: err.message,
+        });
+        setError(err.message);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeSessionId]);
+  }, [activeSessionId, onSessionLoaded, onSessionNotFound, retryNonce]);
 
   useEffect(() => {
     if (newChatNonce === 0) return;
@@ -135,12 +161,14 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     setInput('');
 
     let targetSessionId = activeSessionId;
+    let createdTitle = '';
     if (!targetSessionId) {
       try {
         const created = await api.createSession(activeCollectionId, {
           title: question.slice(0, 60),
         });
         targetSessionId = created.id;
+        createdTitle = created.title;
         skipNextFetchSessionIdRef.current = created.id;
         streamSessionIdRef.current = created.id;
         onSessionCreated(created);
@@ -179,10 +207,12 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
 
     setMessageState((prev) => ({
       sessionId: targetSessionId,
+      title: createdTitle || (prev.sessionId === targetSessionId ? prev.title : ''),
       items:
         prev.sessionId === targetSessionId
           ? [...prev.items, userMsg, assistantPlaceholder]
           : [userMsg, assistantPlaceholder],
+      loadError: null,
     }));
     setStreaming(true);
 
@@ -280,34 +310,56 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     }
   };
 
-  const isNewChat = messages.length === 0;
+  const isNewChat = !activeSessionId && messages.length === 0;
+  const isHydratingSession =
+    Boolean(activeSessionId) && messageState.sessionId !== activeSessionId;
+  const headerTitle =
+    activeSession?.title ??
+    (messageState.sessionId === activeSessionId && messageState.title
+      ? messageState.title
+      : 'แชทใหม่');
 
   return (
     <div className="flex h-full min-h-0">
       <div className="flex-1 min-w-0 flex flex-col bg-[#0f0f0f]">
         {isNewChat ? (
-          <div className="flex-1 flex flex-col items-center justify-center px-6 pb-16">
-            <h1 className="text-3xl tracking-wider font-semibold text-slate-100 mb-7 text-center">
-              เราจะเริ่มจากตรงไหนดี
-            </h1>
-            <ChatComposer
-              value={input}
-              onChange={setInput}
-              onSubmit={() => void submitQuestion()}
-              onStop={handleStop}
-              streaming={streaming}
-              collections={collections}
-              activeCollectionId={activeCollectionId}
-              onSelectCollection={onSelectCollection}
-              onManageCollections={onManageCollections}
-              textareaRef={inputRef}
-              className="w-full max-w-2xl"
+          <div className="relative flex-1 flex flex-col items-center justify-center px-6 pb-16 overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="chat-aurora-bg pointer-events-none absolute inset-0"
             />
-            {error && (
-              <div className="w-full max-w-2xl mt-3 px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
-                {error}
-              </div>
-            )}
+            <div
+              aria-hidden="true"
+              className="chat-aurora-ribbons pointer-events-none absolute inset-0"
+            />
+            <div
+              aria-hidden="true"
+              className="chat-aurora-grid pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10 w-full flex flex-col items-center">
+              <h1 className="text-4xl tracking-wider font-semibold text-slate-100 mb-13 text-center drop-shadow-[0_2px_16px_rgba(16,185,129,0.15)]">
+                เราจะเริ่มจากตรงไหนดี
+              </h1>
+              <ChatComposer
+                value={input}
+                onChange={setInput}
+                onSubmit={() => void submitQuestion()}
+                onStop={handleStop}
+                streaming={streaming}
+                collections={collections}
+                activeCollectionId={activeCollectionId}
+                onSelectCollection={onSelectCollection}
+                onManageCollections={onManageCollections}
+                textareaRef={inputRef}
+                variant="aurora"
+                className="w-full max-w-2xl"
+              />
+              {error && (
+                <div className="w-full max-w-2xl mt-3 px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+                  {error}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <div className="flex-1 min-h-0 relative flex flex-col">
@@ -317,13 +369,31 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                 className="composer-top-blur absolute inset-0 pointer-events-none"
               />
               <div className="relative z-10 text-sm font-semibold text-slate-100 truncate">
-                {activeSession?.title ?? 'แชทใหม่'}
+                {headerTitle}
               </div>
             </header>
 
             <div className="flex-1 overflow-y-auto px-6 pt-20 pb-32">
               <div className="max-w-3xl mx-auto space-y-5">
-                {messages.map((msg) => (
+                {isHydratingSession ? (
+                  <div className="py-20 text-center text-sm text-slate-400">
+                    กำลังโหลดประวัติแชท...
+                  </div>
+                ) : messageState.loadError && messages.length === 0 ? (
+                  <div className="py-16 flex flex-col items-center gap-3 text-center">
+                    <p className="text-sm text-red-300">
+                      ไม่สามารถโหลดประวัติแชทได้ ({messageState.loadError})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setRetryNonce((n) => n + 1)}
+                      className="px-3.5 py-1.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-[#2e2e2e] text-xs text-slate-100 transition-colors cursor-pointer"
+                    >
+                      ลองใหม่
+                    </button>
+                  </div>
+                ) : (
+                  messages.map((msg) => (
                   <div
                     key={msg.id}
                     className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
@@ -377,7 +447,8 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                       )}
                     </div>
                   </div>
-                ))}
+                  ))
+                )}
                 <div ref={bottomRef} />
               </div>
             </div>

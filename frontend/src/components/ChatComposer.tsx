@@ -19,6 +19,7 @@ export interface ChatComposerProps {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   placeholder?: string;
   className?: string;
+  variant?: 'default' | 'aurora';
 }
 
 /**
@@ -38,6 +39,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   textareaRef,
   placeholder = 'ถามเกี่ยวกับชุดความรู้นี้...',
   className = '',
+  variant = 'default',
 }) => {
   const hasText = value.trim().length > 0;
 
@@ -67,9 +69,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
   };
 
+  const surfaceClasses =
+    variant === 'aurora'
+      ? 'bg-[#171a21]/75 backdrop-blur-md border border-white/[0.11] focus-within:border-emerald-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]'
+      : 'bg-[#1f1f1f] border border-[#2e2e2e] focus-within:border-[#404040]';
+
   return (
     <form onSubmit={handleFormSubmit} className={className}>
-      <div className="bg-[#1f1f1f] border border-[#2e2e2e] focus-within:border-[#404040] rounded-[28px] px-4 py-2.5 flex items-end gap-2 transition-colors">
+      <div className={`${surfaceClasses} rounded-[28px] px-4 py-2.5 flex items-end gap-2 transition-colors`}>
         <textarea
           ref={textareaRef}
           rows={1}

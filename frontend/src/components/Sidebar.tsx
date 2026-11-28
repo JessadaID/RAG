@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useModal } from '../context/modalContext';
 import type { ChatSession } from '../types';
+import { buildPath, buildTabRoute } from '../utils/appRoute';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
 import {
   ActivityIcon,
@@ -9,6 +10,9 @@ import {
   SettingsIcon,
   TrashIcon,
 } from './Icons';
+
+const isModifiedClick = (e: React.MouseEvent): boolean =>
+  e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 
 export type NavTab = 'chat' | 'kb' | 'settings' | 'health';
 
@@ -27,9 +31,9 @@ const NAV_ITEMS: ReadonlyArray<{
   icon: React.FC<{ className?: string }>;
 }> = [
     { id: 'chat', label: 'แชทใหม่', icon: CreateIcon },
-    { id: 'kb', label: 'Knowledge Base', icon: FolderIcon },
-    { id: 'settings', label: 'Settings', icon: SettingsIcon },
-    { id: 'health', label: 'System Health', icon: ActivityIcon },
+    { id: 'kb', label: 'ฐานความรู้', icon: FolderIcon },
+    { id: 'settings', label: 'ตั่งค่า', icon: SettingsIcon },
+    { id: 'health', label: 'สถานะระบบ', icon: ActivityIcon },
   ];
 
 interface SessionRowProps {
@@ -61,21 +65,20 @@ const SessionRow: React.FC<SessionRowProps> = ({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(session.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(session.id);
-        }
-      }}
-      className={`text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs cursor-pointer transition-colors ${active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
+      className={`text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs transition-colors ${active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
         }`}
     >
-      <div className="flex items-center gap-2 min-w-0 flex-1">
+      <a
+        href={buildPath({ tab: 'chat', sessionId: session.id })}
+        onClick={(e) => {
+          if (isModifiedClick(e)) return;
+          e.preventDefault();
+          onSelect(session.id);
+        }}
+        className="flex items-center gap-2 min-w-0 flex-1 text-inherit no-underline cursor-pointer focus:outline-none"
+      >
         <span className="truncate">{session.title}</span>
-      </div>
+      </a>
       <button
         type="button"
         onClick={handleDeleteClick}
@@ -118,16 +121,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ? activeTab === 'chat' && !activeSessionId
               : activeTab === item.id;
           return (
-            <button
+            <a
               key={item.id}
-              type="button"
-              onClick={() => onSelectTab(item.id)}
-              className={`w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 transition-colors ${active ? 'bg-[#171717]' : 'hover:bg-[#272727]'
+              href={buildPath(buildTabRoute(item.id))}
+              onClick={(e) => {
+                if (isModifiedClick(e)) return;
+                e.preventDefault();
+                onSelectTab(item.id);
+              }}
+              className={`w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 no-underline transition-colors ${active ? 'bg-[#171717]' : 'hover:bg-[#272727]'
                 }`}
             >
               <Icon className="w-4.5 h-4.5 shrink-0" />
               <span className="text-slate-50">{item.label}</span>
-            </button>
+            </a>
           );
         })}
       </nav>
