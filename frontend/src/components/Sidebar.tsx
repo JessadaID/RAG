@@ -25,11 +25,11 @@ const NAV_ITEMS: ReadonlyArray<{
   label: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'chat', label: 'แชทใหม่', icon: CreateIcon },
-  { id: 'kb', label: 'Knowledge Base', icon: FolderIcon },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon },
-  { id: 'health', label: 'System Health', icon: ActivityIcon },
-];
+    { id: 'chat', label: 'แชทใหม่', icon: CreateIcon },
+    { id: 'kb', label: 'Knowledge Base', icon: FolderIcon },
+    { id: 'settings', label: 'Settings', icon: SettingsIcon },
+    { id: 'health', label: 'System Health', icon: ActivityIcon },
+  ];
 
 interface SessionRowProps {
   session: ChatSession;
@@ -55,9 +55,8 @@ const SessionRow: React.FC<SessionRowProps> = ({
           onSelect(session.id);
         }
       }}
-      className={`text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs cursor-pointer transition-colors ${
-        active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
-      }`}
+      className={`text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs cursor-pointer transition-colors ${active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
+        }`}
     >
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <span className="truncate">{session.title}</span>
@@ -111,11 +110,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 transition-colors ${
-                active ? 'bg-[#171717]' : 'hover:bg-[#272727]'
-              }`}
+              className={`w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 transition-colors ${active ? 'bg-[#171717]' : 'hover:bg-[#272727]'
+                }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-4.5 h-4.5 shrink-0" />
               <span className="text-slate-50">{item.label}</span>
             </button>
           );

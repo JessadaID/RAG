@@ -1,21 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, streamChatMessage } from '../api/client';
+import { ChatComposer } from '../components/ChatComposer';
 import { CitationDrawer } from '../components/CitationDrawer';
-import { SendIcon } from '../components/Icons';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import type {
   ChatMessage,
   ChatSession,
   CitationItem,
   Collection,
-  ModelSettings,
 } from '../types';
 
 interface ChatWorkspacePageProps {
   collections: Collection[];
   activeCollectionId: string;
   onSelectCollection: (id: string) => void;
-  modelSettings: ModelSettings | null;
   sessions: ChatSession[];
   activeSessionId: string;
   newChatNonce: number;
@@ -27,7 +25,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   collections,
   activeCollectionId,
   onSelectCollection,
-  modelSettings,
   sessions,
   activeSessionId,
   newChatNonce,
@@ -46,16 +43,14 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamSessionIdRef = useRef<string | null>(null);
   const skipNextFetchSessionIdRef = useRef<string | null>(null);
 
-  const effectiveModel = selectedModel || modelSettings?.groq_default_model || '';
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
   const messages = useMemo(
@@ -126,8 +121,11 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     });
   };
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStop = () => {
+    abortRef.current?.abort();
+  };
+
+  const submitQuestion = async () => {
     const question = input.trim();
     if (!question || streaming || !activeCollectionId) return;
 
@@ -139,7 +137,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       try {
         const created = await api.createSession(activeCollectionId, {
           title: question.slice(0, 60),
-          model: effectiveModel || undefined,
         });
         targetSessionId = created.id;
         skipNextFetchSessionIdRef.current = created.id;
@@ -194,27 +191,24 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     try {
       await streamChatMessage(
         targetSessionId,
-        {
-          question,
-          model: effectiveModel || undefined,
-        },
+        { question },
         {
           onMeta: (meta) => {
             setMessageState((prev) =>
               prev.sessionId !== targetSessionId
                 ? prev
                 : {
-                    ...prev,
-                    items: prev.items.map((m) =>
-                      m.id === assistantTempId
-                        ? {
-                            ...m,
-                            rewritten_query: meta.rewritten_query,
-                            cache_hit: meta.cache_hit,
-                          }
-                        : m
-                    ),
-                  }
+                  ...prev,
+                  items: prev.items.map((m) =>
+                    m.id === assistantTempId
+                      ? {
+                        ...m,
+                        rewritten_query: meta.rewritten_query,
+                        cache_hit: meta.cache_hit,
+                      }
+                      : m
+                  ),
+                }
             );
           },
           onCitations: (data) => {
@@ -223,11 +217,11 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               prev.sessionId !== targetSessionId
                 ? prev
                 : {
-                    ...prev,
-                    items: prev.items.map((m) =>
-                      m.id === assistantTempId ? { ...m, citations: cits } : m
-                    ),
-                  }
+                  ...prev,
+                  items: prev.items.map((m) =>
+                    m.id === assistantTempId ? { ...m, citations: cits } : m
+                  ),
+                }
             );
           },
           onToken: (data) => {
@@ -235,13 +229,13 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               prev.sessionId !== targetSessionId
                 ? prev
                 : {
-                    ...prev,
-                    items: prev.items.map((m) =>
-                      m.id === assistantTempId
-                        ? { ...m, content: m.content + data.delta }
-                        : m
-                    ),
-                  }
+                  ...prev,
+                  items: prev.items.map((m) =>
+                    m.id === assistantTempId
+                      ? { ...m, content: m.content + data.delta }
+                      : m
+                  ),
+                }
             );
           },
           onDone: (done) => {
@@ -249,19 +243,19 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               prev.sessionId !== targetSessionId
                 ? prev
                 : {
-                    ...prev,
-                    items: prev.items.map((m) =>
-                      m.id === assistantTempId
-                        ? {
-                            ...m,
-                            id: done.message_id || assistantTempId,
-                            latency_ms: done.latency_ms,
-                            cache_hit: done.cache_hit,
-                            token_usage: done.token_usage,
-                          }
-                        : m
-                    ),
-                  }
+                  ...prev,
+                  items: prev.items.map((m) =>
+                    m.id === assistantTempId
+                      ? {
+                        ...m,
+                        id: done.message_id || assistantTempId,
+                        latency_ms: done.latency_ms,
+                        cache_hit: done.cache_hit,
+                        token_usage: done.token_usage,
+                      }
+                      : m
+                  ),
+                }
             );
             void onRefreshSessions();
           },
@@ -284,152 +278,138 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     }
   };
 
-  const models = modelSettings?.groq_available_models ?? [];
+  const isNewChat = messages.length === 0;
 
   return (
     <div className="flex h-full min-h-0">
-      {/* Main Conversation Stream */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#0b0f19]">
-        <header className="h-14 px-5 border-b border-[#1f2937] bg-[#111827] flex items-center justify-between gap-4">
-          <div className="text-sm font-semibold text-slate-100 truncate">
-            {activeSession?.title ?? 'แชทใหม่'}
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="chat-collection-select" className="text-xs text-slate-400">
-                Collection:
-              </label>
-              <select
-                id="chat-collection-select"
-                value={activeCollectionId}
-                disabled={streaming || collections.length === 0}
-                onChange={(e) => onSelectCollection(e.target.value)}
-                className="bg-[#0f172a] border border-[#334155] rounded px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-50"
-              >
-                {collections.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.document_count})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="chat-model-select" className="text-xs text-slate-400">
-                Groq Model:
-              </label>
-              <select
-                id="chat-model-select"
-                value={effectiveModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                className="bg-[#0f172a] border border-[#334155] rounded px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-              >
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-          {messages.length === 0 && (
-            <div className="max-w-xl mx-auto mt-16 bg-[#111827] border border-[#1f2937] rounded-lg p-6 text-center space-y-2">
-              <div className="text-base font-semibold text-slate-100">
-                Ask anything about your documents
+      <div className="flex-1 min-w-0 flex flex-col bg-[#0f0f0f]">
+        {isNewChat ? (
+          <div className="flex-1 flex flex-col items-center justify-center px-6 pb-16">
+            <h1 className="text-3xl tracking-wider font-semibold text-slate-100 mb-7 text-center">
+              เราจะเริ่มจากตรงไหนดี
+            </h1>
+            <ChatComposer
+              value={input}
+              onChange={setInput}
+              onSubmit={() => void submitQuestion()}
+              onStop={handleStop}
+              streaming={streaming}
+              collections={collections}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={onSelectCollection}
+              textareaRef={inputRef}
+              className="w-full max-w-2xl"
+            />
+            {error && (
+              <div className="w-full max-w-2xl mt-3 px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+                {error}
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Powered by OpenThai 2.1 OCR Markdown, BAAI/bge-m3 Hybrid Search (PostgreSQL
-                pgvector + Thai FTS + pg_trgm RRF), and Groq streaming with inline citations.
-              </p>
-            </div>
-          )}
+            )}
+          </div>
+        ) : (
+          <>
+            <header className="h-14 px-5 bg-transparent flex items-center shrink-0">
+              <div className="text-sm font-semibold text-slate-100 truncate">
+                {activeSession?.title ?? 'แชทใหม่'}
+              </div>
+            </header>
 
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-            >
-              <div
-                className={`max-w-3xl rounded-lg px-4 py-3 border ${
-                  msg.role === 'user'
-                    ? 'bg-[#1e3a8a] border-[#1d4ed8] text-slate-100'
-                    : 'bg-[#111827] border-[#1f2937] text-slate-200 w-full'
-                }`}
-              >
-                {msg.role === 'assistant' && msg.rewritten_query && (
-                  <div className="mb-2 pb-1.5 border-b border-[#1f2937] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span className="truncate">
-                      Search query: <code className="text-slate-300">{msg.rewritten_query}</code>
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {msg.cache_hit && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
-                          Cache Hit
-                        </span>
+            <div className="flex-1 min-h-0 relative flex flex-col">
+              <div className="flex-1 overflow-y-auto px-6 pt-4 pb-32">
+              <div className="max-w-3xl mx-auto space-y-5">
+                {messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-3xl rounded-lg px-4 py-3 border ${msg.role === 'user'
+                        ? 'bg-[#1e3a8a] border-[#1d4ed8] text-slate-100'
+                        : 'bg-[#111827] border-[#1f2937] text-slate-200 w-full'
+                        }`}
+                    >
+                      {msg.role === 'assistant' && msg.rewritten_query && (
+                        <div className="mb-2 pb-1.5 border-b border-[#1f2937] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                          <span className="truncate">
+                            Search query:{' '}
+                            <code className="text-slate-300">{msg.rewritten_query}</code>
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {msg.cache_hit && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
+                                Cache Hit
+                              </span>
+                            )}
+                            {msg.latency_ms !== null && <span>{msg.latency_ms} ms</span>}
+                          </div>
+                        </div>
                       )}
-                      {msg.latency_ms !== null && <span>{msg.latency_ms} ms</span>}
+
+                      {msg.role === 'user' ? (
+                        <div className="text-sm whitespace-pre-wrap">{msg.content}</div>
+                      ) : (
+                        <MarkdownRenderer
+                          content={msg.content || (streaming ? 'Thinking...' : '')}
+                          onCitationClick={(idx) =>
+                            openCitationFromMessage(msg.citations, idx)
+                          }
+                        />
+                      )}
+
+                      {msg.role === 'assistant' && msg.citations.length > 0 && (
+                        <div className="mt-3 pt-2.5 border-t border-[#1f2937] flex flex-wrap gap-1.5">
+                          {msg.citations.map((cit) => (
+                            <button
+                              key={`${msg.id}-cit-${cit.index}`}
+                              type="button"
+                              onClick={() =>
+                                openCitationFromMessage(msg.citations, cit.index)
+                              }
+                              className="px-2 py-0.5 text-[11px] rounded bg-[#0f172a] border border-[#334155] text-slate-300 hover:border-blue-500 hover:text-white"
+                            >
+                              [{cit.index}] {cit.filename} (p.{cit.page_number})
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
-                )}
-
-                {msg.role === 'user' ? (
-                  <div className="text-sm whitespace-pre-wrap">{msg.content}</div>
-                ) : (
-                  <MarkdownRenderer
-                    content={msg.content || (streaming ? 'Thinking...' : '')}
-                    onCitationClick={(idx) => openCitationFromMessage(msg.citations, idx)}
-                  />
-                )}
-
-                {msg.role === 'assistant' && msg.citations.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-[#1f2937] flex flex-wrap gap-1.5">
-                    {msg.citations.map((cit) => (
-                      <button
-                        key={`${msg.id}-cit-${cit.index}`}
-                        type="button"
-                        onClick={() => openCitationFromMessage(msg.citations, cit.index)}
-                        className="px-2 py-0.5 text-[11px] rounded bg-[#0f172a] border border-[#334155] text-slate-300 hover:border-blue-500 hover:text-white"
-                      >
-                        [{cit.index}] {cit.filename} (p.{cit.page_number})
-                      </button>
-                    ))}
-                  </div>
-                )}
+                ))}
+                <div ref={bottomRef} />
               </div>
             </div>
-          ))}
-          <div ref={bottomRef} />
-        </div>
 
-        {error && (
-          <div className="mx-6 mb-2 px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
-            {error}
-          </div>
+              <div className="absolute inset-x-0 bottom-0 z-10 px-6 pb-5 pt-10 pointer-events-none">
+                <div
+                  aria-hidden="true"
+                  className="composer-bottom-blur absolute inset-0 pointer-events-none"
+                />
+                <div className="relative z-10">
+                  {error && (
+                    <div className="max-w-3xl w-full mx-auto mb-2 pointer-events-auto">
+                      <div className="px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+                        {error}
+                      </div>
+                    </div>
+                  )}
+
+                  <ChatComposer
+                    value={input}
+                    onChange={setInput}
+                    onSubmit={() => void submitQuestion()}
+                    onStop={handleStop}
+                    streaming={streaming}
+                    collections={collections}
+                    activeCollectionId={activeCollectionId}
+                    onSelectCollection={onSelectCollection}
+                    textareaRef={inputRef}
+                    className="w-full max-w-3xl mx-auto pointer-events-auto"
+                  />
+                </div>
+              </div>
+            </div>
+          </>
         )}
-
-        <form onSubmit={handleSend} className="p-4 border-t border-[#1f2937] bg-[#111827]">
-          <div className="max-w-4xl mx-auto flex gap-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="พิมพ์คำถามเกี่ยวกับเอกสารใน Collection นี้..."
-              disabled={streaming}
-              className="flex-1 bg-[#0b0f19] border border-[#334155] rounded px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={streaming || !input.trim()}
-              className="px-4 py-2.5 rounded bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center gap-1.5"
-            >
-              <span>{streaming ? 'Streaming' : 'Send'}</span>
-              <SendIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </form>
       </div>
 
       <CitationDrawer

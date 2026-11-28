@@ -47,13 +47,13 @@ export function App() {
           return list[0]?.id ?? '';
         });
       })
-      .catch(() => {});
+      .catch(() => { });
     api
       .getModelSettings()
       .then((s) => {
         if (!cancelled) setModelSettings(s);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -131,7 +131,6 @@ export function App() {
             collections={collections}
             activeCollectionId={activeCollectionId}
             onSelectCollection={handleSelectCollection}
-            modelSettings={modelSettings}
             sessions={displayedSessions}
             activeSessionId={activeSessionId}
             newChatNonce={newChatNonce}
