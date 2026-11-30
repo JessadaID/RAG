@@ -18,6 +18,15 @@ services:
       retries: 10
     restart: unless-stopped
 
+  adminer:
+    image: adminer
+    container_name: rag-adminer
+    restart: always
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+      
   redis:
     image: redis:7-alpine
     container_name: rag-redis
@@ -55,7 +64,33 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  reranker:
+    build:
+      context: .
+      dockerfile: docker/reranker.Dockerfile
+    container_name: rag-reranker
+    environment:
+      RERANKER_MODEL_DIR: /models/bge-reranker-v2-m3
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      RERANKER_HF_REPO: ${RERANKER_HF_REPO:-onnx-community/bge-reranker-v2-m3-ONNX}
+      RERANKER_ONNX_FILE: ${RERANKER_ONNX_FILE:-onnx/model_int8.onnx}
+      RERANKER_API_KEY: ${RERANKER_API_KEY:-}
+      RERANKER_THREADS: ${RERANKER_THREADS:-4}
+      RERANKER_MAX_LENGTH: ${RERANKER_MAX_LENGTH:-512}
+    ports:
+      - "${RERANKER_PORT:-8002}:8000"
+    volumes:
+      - reranker_models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
+    restart: unless-stopped
+
 volumes:
   pg_data:
   redis_data:
   ocr_models:
+  reranker_models:

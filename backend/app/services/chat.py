@@ -1,6 +1,8 @@
-"""Multi-turn RAG chat orchestration with query rewriting, Redis answer cache, and SSE."""
+"""Multi-turn RAG chat orchestration with zero-LLM query context planning, Redis cache, and SSE."""
 
+import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -13,9 +15,19 @@ from app.core.config import MAX_HISTORY_TURNS, Settings
 from app.core.exceptions import NotFoundError
 from app.core.redis import CacheService
 from app.models import ChatMessage, ChatSession, Collection
-from app.providers.base import LLMProvider
+from app.providers.base import LLMProvider, PromptGuardProvider, PromptGuardResult
+from app.providers.prompt_guard import DisabledPromptGuard
 from app.schemas.chat import ChatStreamRequest, CitationItem
+from app.services.query_context import QueryContextPlan, build_query_context_plan
 from app.services.retrieval import RetrievalService, RetrievedParent
+
+_THAI_CHAR_RE = re.compile(r"[\u0E00-\u0E7F]")
+PROMPT_GUARD_BLOCKED_MESSAGE_TH = (
+    "ขออภัย ระบบไม่สามารถดำเนินการตามคำขอนี้ได้เนื่องจากไม่เป็นไปตามนโยบายความปลอดภัย"
+)
+PROMPT_GUARD_BLOCKED_MESSAGE_EN = (
+    "Sorry, I cannot process this request because it violates our safety policy."
+)
 
 RAG_SYSTEM_PROMPT = """You are an accurate, helpful Thai/English Knowledge Base assistant.
 Answer the user's question strictly based on the numbered Context Sources below.
@@ -23,12 +35,21 @@ Rules:
 1. Cite supporting sources inline using [1], [2], etc. matching the source numbers.
 2. Preserve numerical figures, table relationships, and LaTeX formulas ($$...$$) accurately.
 3. If the context lacks enough information to answer, state what is missing without inventing facts.
-4. Reply in the same language as the user's question (Thai if asked in Thai)."""
+4. Reply in the same language as the user's question (Thai if asked in Thai).
+5. Resolve pronouns and follow-up references using the conversation history,
+   while grounding all factual claims strictly in the Context Sources."""
 
 
 def format_sse_event(event: str, data: dict[str, Any]) -> str:
     """Format a single Server-Sent Event frame."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def format_guard_refusal(question: str) -> str:
+    """Return a polite safety refusal message matching the user's language."""
+    if _THAI_CHAR_RE.search(question):
+        return PROMPT_GUARD_BLOCKED_MESSAGE_TH
+    return PROMPT_GUARD_BLOCKED_MESSAGE_EN
 
 
 def build_citations(parents: list[RetrievedParent]) -> list[CitationItem]:
@@ -75,11 +96,61 @@ class ChatService:
         cache: CacheService,
         llm_provider: LLMProvider,
         retrieval_service: RetrievalService,
+        prompt_guard: PromptGuardProvider | None = None,
     ) -> None:
         self.settings = settings
         self.cache = cache
         self.llm_provider = llm_provider
         self.retrieval_service = retrieval_service
+        self.prompt_guard = prompt_guard or DisabledPromptGuard()
+
+    async def _build_guard_blocked_frames(
+        self,
+        session: AsyncSession,
+        chat_session_id: UUID,
+        model: str,
+        query_plan: QueryContextPlan,
+        guard_result: PromptGuardResult,
+        started: float,
+    ) -> list[str]:
+        refusal_text = format_guard_refusal(query_plan.raw_query)
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        assistant_msg = ChatMessage(
+            session_id=chat_session_id,
+            role="assistant",
+            content=refusal_text,
+            rewritten_query=query_plan.raw_query,
+            citations_json=[],
+            latency_ms=latency_ms,
+            cache_hit=False,
+        )
+        session.add(assistant_msg)
+        await session.commit()
+        return [
+            format_sse_event(
+                "meta",
+                {
+                    "session_id": str(chat_session_id),
+                    "model": model,
+                    "rewritten_query": query_plan.raw_query,
+                    "is_follow_up": query_plan.is_follow_up,
+                    "cache_hit": False,
+                    "guard_blocked": True,
+                    "guard_categories": list(guard_result.categories),
+                },
+            ),
+            format_sse_event("citations", {"citations": []}),
+            format_sse_event("token", {"delta": refusal_text}),
+            format_sse_event(
+                "done",
+                {
+                    "message_id": str(assistant_msg.id),
+                    "latency_ms": latency_ms,
+                    "cache_hit": False,
+                    "token_usage": None,
+                },
+            ),
+        ]
 
     async def stream_answer(
         self,
@@ -154,7 +225,8 @@ class ChatService:
             chat_session.title = request.question.strip()[:60] or "New Chat"
         await session.commit()
 
-        rewritten_query = await self.llm_provider.rewrite_query(request.question, history_dicts)
+        query_plan = build_query_context_plan(request.question, history_dicts)
+        allow_cache = allow_cache and query_plan.allow_answer_cache
 
         cache_params = {
             "top_k": top_k,
@@ -164,12 +236,20 @@ class ChatService:
             "temperature": temperature,
         }
         cached_payload = (
-            await self.cache.get_answer(collection.id, rewritten_query, model, cache_params)
+            await self.cache.get_answer(collection.id, query_plan.raw_query, model, cache_params)
             if allow_cache
             else None
         )
 
         if cached_payload is not None:
+            guard_result = await self.prompt_guard.check_prompt(request.question)
+            if not guard_result.is_safe:
+                for frame in await self._build_guard_blocked_frames(
+                    session, chat_session.id, model, query_plan, guard_result, started
+                ):
+                    yield frame
+                return
+
             citations_raw = cached_payload.get("citations", [])
             cached_text = str(cached_payload.get("content", ""))
             latency_ms = int((time.perf_counter() - started) * 1000)
@@ -178,7 +258,7 @@ class ChatService:
                 session_id=chat_session.id,
                 role="assistant",
                 content=cached_text,
-                rewritten_query=rewritten_query,
+                rewritten_query=query_plan.raw_query,
                 citations_json=citations_raw,
                 latency_ms=latency_ms,
                 cache_hit=True,
@@ -191,7 +271,8 @@ class ChatService:
                 {
                     "session_id": str(chat_session.id),
                     "model": model,
-                    "rewritten_query": rewritten_query,
+                    "rewritten_query": query_plan.raw_query,
+                    "is_follow_up": query_plan.is_follow_up,
                     "cache_hit": True,
                 },
             )
@@ -208,15 +289,27 @@ class ChatService:
             )
             return
 
-        parents = await self.retrieval_service.search(
-            session,
-            collection.id,
-            rewritten_query,
-            top_k=top_k,
-            dense_weight=dense_weight,
-            lexical_weight=lexical_weight,
-            use_reranker=use_reranker,
+        guard_result, parents = await asyncio.gather(
+            self.prompt_guard.check_prompt(request.question),
+            self.retrieval_service.search(
+                session,
+                collection.id,
+                query_plan.raw_query,
+                top_k=top_k,
+                dense_weight=dense_weight,
+                lexical_weight=lexical_weight,
+                use_reranker=use_reranker,
+                context_queries=query_plan.context_user_queries,
+                dense_weights=query_plan.dense_weights,
+                lexical_query_override=query_plan.lexical_query,
+            ),
         )
+        if not guard_result.is_safe:
+            for frame in await self._build_guard_blocked_frames(
+                session, chat_session.id, model, query_plan, guard_result, started
+            ):
+                yield frame
+            return
         citations = build_citations(parents)
         citations_serialized = [c.model_dump(mode="json") for c in citations]
 
@@ -225,7 +318,8 @@ class ChatService:
             {
                 "session_id": str(chat_session.id),
                 "model": model,
-                "rewritten_query": rewritten_query,
+                "rewritten_query": query_plan.raw_query,
+                "is_follow_up": query_plan.is_follow_up,
                 "cache_hit": False,
             },
         )
@@ -266,7 +360,7 @@ class ChatService:
             session_id=chat_session.id,
             role="assistant",
             content=full_answer,
-            rewritten_query=rewritten_query,
+            rewritten_query=query_plan.raw_query,
             citations_json=citations_serialized,
             latency_ms=latency_ms,
             cache_hit=False,
@@ -278,7 +372,7 @@ class ChatService:
         if allow_cache and full_answer:
             await self.cache.set_answer(
                 collection.id,
-                rewritten_query,
+                query_plan.raw_query,
                 model,
                 cache_params,
                 {"content": full_answer, "citations": citations_serialized},

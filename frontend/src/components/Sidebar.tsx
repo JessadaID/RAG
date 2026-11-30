@@ -10,6 +10,7 @@ import {
   SettingsIcon,
   TrashIcon,
 } from './Icons';
+import logo from '../assets/logo.svg';
 
 const isModifiedClick = (e: React.MouseEvent): boolean =>
   e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
@@ -108,8 +109,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className="w-72 shrink-0 bg-[#1f1f1f] flex flex-col">
       {/* App Title */}
-      <div className="h-14 px-4 flex items-center">
-        <div className="text-sm font-semibold text-slate-50 leading-tight">MY RAG</div>
+      <div className="h-14 px-4 flex items-center gap-2">
+        <img
+          src={logo}
+          alt=""
+          aria-hidden="true"
+          className="h-8 w-10 shrink-0 object-contain brightness-0 invert "
+        />
       </div>
 
       {/* Unified Primary Navigation */}

@@ -20,22 +20,23 @@ Copy `.env.example` to `.env` (or verify existing `.env`) and set `GROQ_API_KEY`
 ```dotenv
 GROQ_API_KEY=your_key
 GROQ_MODEL=openai/gpt-oss-120b
-GROQ_REWRITE_MODEL=openai/gpt-oss-20b
 GROQ_AVAILABLE_MODELS=openai/gpt-oss-120b,openai/gpt-oss-20b
 OCR_API_BASE_URL=http://localhost:8001/v1
 OCR_MODEL=openthai2.1-ocr-text
 CACHE_ENABLED=true
 ```
 
-### 2. Ensure Ollama has `bge-m3:latest`
+### 2. Ensure Ollama has `bge-m3:latest` (and optional `sileader/qwen3guard:0.6b` for Prompt Guard)
 ```bash
 ollama pull bge-m3:latest
+ollama pull sileader/qwen3guard:0.6b
 ```
 
-### 3. Start PostgreSQL, Redis & OpenThai 2.1 OCR Text (Docker Compose)
+### 3. Start PostgreSQL, Redis, OpenThai 2.1 OCR Text & Slim Local ONNX Reranker (Docker Compose)
 ```bash
 docker compose up -d --build
 ```
+*(Both `openthai-ocr` and `reranker` run in lightweight `python:3.12-slim` CPU containers using ONNX Runtime with zero PyTorch overhead, keeping GPU VRAM free for Ollama `bge-m3:latest` and `sileader/qwen3guard:0.6b`.)*
 *(The `openthai-ocr` container runs on CPU using `python:3.12-slim` and automatically downloads the ~6.6 MB `iapp/OpenThai2.1-OCR-Text-20261118` weights on first boot.)*
 
 ### 4. Run Database Migrations

@@ -14,8 +14,9 @@ from app.core.config import (
     DEFAULT_RRF_K,
     DEFAULT_TRGM_SIMILARITY_THRESHOLD,
 )
-from app.core.tokenizer import tokenize_for_search
+from app.core.tokenizer import build_lexical_websearch_query, extract_search_terms
 from app.providers.base import EmbeddingProvider, RerankCandidate, RerankerProvider
+from app.services.query_context import blend_vectors, select_dense_weights
 
 HYBRID_RRF_SQL = text(
     """
@@ -133,6 +134,20 @@ def deduplicate_parent_rows(rows: list[dict[str, Any]]) -> list[RetrievedParent]
     return sorted(seen.values(), key=lambda item: item.score, reverse=True)
 
 
+def normalize_rrf_score(
+    raw_score: float,
+    *,
+    dense_weight: float,
+    lexical_weight: float,
+    rrf_k: int = DEFAULT_RRF_K,
+) -> float:
+    """Normalize raw weighted RRF score to [0.0, 1.0] against its theoretical maximum."""
+    max_rrf = (dense_weight + lexical_weight) / float(rrf_k + 1)
+    if max_rrf <= 0.0 or raw_score <= 0.0:
+        return 0.0
+    return min(1.0, max(0.0, raw_score / max_rrf))
+
+
 class RetrievalService:
     """Performs PostgreSQL Hybrid Search (HNSW + FTS + Trigram RRF) with optional reranking."""
 
@@ -144,6 +159,23 @@ class RetrievalService:
         self.embedding_provider = embedding_provider
         self.reranker = reranker
 
+    async def _embed_query_with_context(
+        self,
+        cleaned_query: str,
+        context_queries: tuple[str, ...],
+        dense_weights: tuple[float, ...] | None,
+    ) -> list[float]:
+        if not context_queries:
+            return await self.embedding_provider.embed_query(cleaned_query)
+
+        vectors = await self.embedding_provider.embed_texts([cleaned_query, *context_queries])
+        weights = (
+            dense_weights
+            if dense_weights is not None and len(dense_weights) >= len(vectors)
+            else select_dense_weights(len(vectors) - 1)
+        )
+        return blend_vectors(vectors, weights)
+
     async def search(
         self,
         session: AsyncSession,
@@ -154,14 +186,25 @@ class RetrievalService:
         dense_weight: float = 0.6,
         lexical_weight: float = 0.4,
         use_reranker: bool = False,
+        context_queries: tuple[str, ...] = (),
+        dense_weights: tuple[float, ...] | None = None,
+        lexical_query_override: str | None = None,
     ) -> list[RetrievedParent]:
         """Run Hybrid Search in PostgreSQL and return top_k deduplicated Parent chunks."""
         cleaned_query = query.strip()
         if not cleaned_query:
             return []
 
-        query_embedding = await self.embedding_provider.embed_query(cleaned_query)
-        tokenized_query = tokenize_for_search(cleaned_query)
+        query_embedding = await self._embed_query_with_context(
+            cleaned_query,
+            context_queries,
+            dense_weights,
+        )
+        tokenized_query = (
+            lexical_query_override
+            if lexical_query_override is not None
+            else build_lexical_websearch_query(extract_search_terms(cleaned_query))
+        )
         vector_literal = "[" + ",".join(f"{v:.8f}" for v in query_embedding) + "]"
         fetch_limit = max(top_k * DEFAULT_OVERSAMPLE_MULTIPLIER, DEFAULT_MIN_FETCH_LIMIT)
         candidate_limit = fetch_limit
@@ -187,6 +230,14 @@ class RetrievalService:
         if not parents:
             return []
 
+        for parent in parents:
+            parent.score = normalize_rrf_score(
+                parent.score,
+                dense_weight=dense_weight,
+                lexical_weight=lexical_weight,
+                rrf_k=DEFAULT_RRF_K,
+            )
+
         if use_reranker and len(parents) > 1:
             candidates = [
                 RerankCandidate(id=str(p.parent_id), text=p.parent_content, score=p.score)
@@ -198,7 +249,7 @@ class RetrievalService:
             for item in reranked:
                 parent = by_id.get(item.id)
                 if parent is not None:
-                    parent.score = item.score
+                    parent.score = min(1.0, max(0.0, float(item.score)))
                     ordered.append(parent)
             if ordered:
                 return ordered[:top_k]

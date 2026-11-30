@@ -25,9 +25,19 @@ DEFAULT_CHILD_OVERLAP = 80
 DEFAULT_MAX_ATOMIC_CHUNK_SIZE = 2800
 MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024
 MAX_HISTORY_TURNS = 6
+FOLLOW_UP_HISTORY_USER_TURNS = 2
+FOLLOW_UP_SHORT_CONTENT_TOKEN_THRESHOLD = 3
+FOLLOW_UP_SHORT_CHAR_THRESHOLD = 28
+FOLLOW_UP_BLEND_WEIGHTS_1 = (0.70, 0.30)
+FOLLOW_UP_BLEND_WEIGHTS_2 = (0.65, 0.25, 0.10)
+FOLLOW_UP_LEXICAL_HISTORY_TERMS = 3
+MAX_LEXICAL_QUERY_TERMS = 12
 JOB_PROGRESS_TTL_SECONDS = 86400
 OCR_MAX_IMAGE_SIDE_PX = 2048
 OCR_MAX_RETRIES = 3
+DEFAULT_RERANKER_TIMEOUT_SECONDS = 5.0
+DEFAULT_PROMPT_GUARD_TIMEOUT_SECONDS = 2.0
+DEFAULT_PROMPT_GUARD_MAX_TOKENS = 64
 
 
 class Settings(BaseSettings):
@@ -70,7 +80,6 @@ class Settings(BaseSettings):
     # Groq LLM
     groq_api_key: str = Field(default="")
     groq_model: str = Field(default="openai/gpt-oss-120b")
-    groq_rewrite_model: str = Field(default="openai/gpt-oss-20b")
     groq_available_models: str = Field(
         default="openai/gpt-oss-120b,openai/gpt-oss-20b"
     )
@@ -81,6 +90,18 @@ class Settings(BaseSettings):
     reranker_api_url: str = Field(default="")
     reranker_api_key: str = Field(default="")
     reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3")
+    reranker_timeout_seconds: float = Field(
+        default=DEFAULT_RERANKER_TIMEOUT_SECONDS, ge=0.5, le=60.0
+    )
+
+    # Optional Prompt Guard (Qwen3Guard via Ollama)
+    prompt_guard_provider: str = Field(default="disabled")
+    prompt_guard_model: str = Field(default="sileader/qwen3guard:0.6b")
+    prompt_guard_timeout_seconds: float = Field(
+        default=DEFAULT_PROMPT_GUARD_TIMEOUT_SECONDS, ge=0.2, le=30.0
+    )
+    prompt_guard_block_controversial: bool = Field(default=False)
+    prompt_guard_fail_open: bool = Field(default=True)
 
     # CORS
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
@@ -91,6 +112,14 @@ class Settings(BaseSettings):
         normalized = value.strip().lower()
         if normalized not in {"disabled", "http", "local"}:
             raise ValueError("RERANKER_PROVIDER must be one of: disabled, http, local")
+        return normalized
+
+    @field_validator("prompt_guard_provider")
+    @classmethod
+    def validate_prompt_guard_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"disabled", "ollama"}:
+            raise ValueError("PROMPT_GUARD_PROVIDER must be one of: disabled, ollama")
         return normalized
 
     @property

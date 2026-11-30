@@ -17,6 +17,10 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({
 }) => {
   if (!citation) return null;
 
+  const relevancePercent = Number.isFinite(citation.score)
+    ? Math.min(100, Math.max(0, citation.score * 100))
+    : 0;
+
   return (
     <aside className="w-96 shrink-0 bg-[#1f1f1f] border-l border-[#1f2937] flex flex-col h-full">
       <div className="h-14 px-4 flex items-center justify-between">
@@ -54,7 +58,7 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({
               หน้า {citation.page_number}
               {citation.page_end !== citation.page_number ? `–${citation.page_end}` : ''}
             </span>
-            <span>ความเกี่ยวข้อง : {(citation.score * 100).toFixed(4)}%</span>
+            <span>ความเกี่ยวข้อง : {relevancePercent.toFixed(1)}%</span>
           </div>
           {citation.heading_path && (
             <div className="text-xs text-blue-300 bg-[#111827] border border-[#1f2937] rounded px-2 py-1">

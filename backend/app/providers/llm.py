@@ -1,7 +1,6 @@
-"""Groq Cloud LLM provider with env-driven models, query rewriting, and SSE streaming."""
+"""Groq Cloud LLM provider with env-driven models and SSE streaming."""
 
 import json
-import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -10,8 +9,6 @@ import httpx
 from app.core.config import Settings
 from app.core.exceptions import ProviderError, RateLimitError
 from app.providers.base import LLMStreamChunk
-
-_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 class ThinkTagFilter:
@@ -68,7 +65,6 @@ class GroqLLMProvider:
         self.api_key = settings.groq_api_key.strip()
         self.base_url = settings.groq_api_base_url.rstrip("/")
         self.default_model = settings.groq_model
-        self.rewrite_model = settings.groq_rewrite_model
 
     def _headers(self) -> dict[str, str]:
         if not self.api_key:
@@ -77,49 +73,6 @@ class GroqLLMProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-
-    async def rewrite_query(
-        self,
-        question: str,
-        history: list[dict[str, str]],
-        model: str | None = None,
-    ) -> str:
-        """Rewrite a conversational follow-up question into a standalone search query."""
-        if not history:
-            return question.strip()
-
-        recent = history[-6:]
-        history_text = "\n".join(
-            f"{item['role'].upper()}: {item['content'][:400]}" for item in recent
-        )
-        prompt = (
-            "Rewrite the user's latest question into a single standalone search query in the same "
-            "language (Thai or English) using the conversation history for context. "
-            "Return ONLY the rewritten search query without explanation.\n\n"
-            f"History:\n{history_text}\n\nLatest question: {question}"
-        )
-        target_model = (model or self.rewrite_model or self.default_model).strip()
-        try:
-            response = await self.http_client.post(
-                f"{self.base_url}/chat/completions",
-                headers=self._headers(),
-                json={
-                    "model": target_model,
-                    "temperature": 0.0,
-                    "max_tokens": 128,
-                    "messages": [{"role": "user", "content": prompt}],
-                },
-                timeout=20.0,
-            )
-            if response.status_code == 429:
-                return question.strip()
-            if response.status_code != 200:
-                return question.strip()
-            raw = str(response.json()["choices"][0]["message"].get("content") or "")
-            cleaned = _THINK_BLOCK_RE.sub("", raw).strip().strip('"').strip("'")
-            return cleaned or question.strip()
-        except Exception:
-            return question.strip()
 
     async def stream_chat(
         self,

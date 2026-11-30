@@ -20,7 +20,7 @@ interface SettingsPageProps {
 const EnvSummaryStrip: React.FC<{ modelSettings: ModelSettings }> = ({
   modelSettings,
 }) => (
-  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
     <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
       <div className="text-[11px] text-slate-400">ระบบ OCR</div>
       <div className="text-slate-100 font-medium truncate" title={modelSettings.ocr_model}>
@@ -50,9 +50,34 @@ const EnvSummaryStrip: React.FC<{ modelSettings: ModelSettings }> = ({
     </div>
 
     <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
-      <div className="text-[11px] text-slate-400">Reranker Provider</div>
-      <div className="text-slate-100 font-medium truncate">
-        {modelSettings.reranker_provider}
+      <div className="text-[11px] text-slate-400">Reranker</div>
+      <div
+        className="text-slate-100 font-medium truncate"
+        title={
+          modelSettings.reranker_provider === 'disabled'
+            ? 'disabled'
+            : modelSettings.reranker_model
+        }
+      >
+        {modelSettings.reranker_provider === 'disabled'
+          ? 'disabled'
+          : modelSettings.reranker_model}
+      </div>
+    </div>
+
+    <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
+      <div className="text-[11px] text-slate-400">Prompt Guard</div>
+      <div
+        className="text-slate-100 font-medium truncate"
+        title={
+          modelSettings.prompt_guard_provider === 'disabled'
+            ? 'disabled'
+            : modelSettings.prompt_guard_model
+        }
+      >
+        {modelSettings.prompt_guard_provider === 'disabled'
+          ? 'disabled'
+          : modelSettings.prompt_guard_model}
       </div>
     </div>
   </div>

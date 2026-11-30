@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.redis import CacheService
 from app.core.storage import LocalStorageService
+from app.providers.base import PromptGuardProvider, RerankerProvider
 from app.providers.embedding import OllamaEmbeddingProvider
 from app.providers.llm import GroqLLMProvider
 from app.providers.ocr import OpenThaiOCRProvider
+from app.providers.prompt_guard import create_prompt_guard
 from app.providers.reranker import create_reranker
 from app.services.chat import ChatService
 from app.services.retrieval import RetrievalService
@@ -61,10 +63,17 @@ def get_llm_provider(request: Request) -> GroqLLMProvider:
     return GroqLLMProvider(get_http_client(request), get_app_settings())
 
 
+def get_reranker_provider(request: Request) -> RerankerProvider:
+    return create_reranker(get_http_client(request), get_app_settings())
+
+
+def get_prompt_guard_provider(request: Request) -> PromptGuardProvider:
+    return create_prompt_guard(get_http_client(request), get_app_settings())
+
+
 def get_retrieval_service(request: Request) -> RetrievalService:
-    settings = get_app_settings()
     embedding = get_embedding_provider(request)
-    reranker = create_reranker(get_http_client(request), settings)
+    reranker = get_reranker_provider(request)
     return RetrievalService(embedding_provider=embedding, reranker=reranker)
 
 
@@ -74,4 +83,5 @@ def get_chat_service(request: Request) -> ChatService:
         cache=get_cache(request),
         llm_provider=get_llm_provider(request),
         retrieval_service=get_retrieval_service(request),
+        prompt_guard=get_prompt_guard_provider(request),
     )

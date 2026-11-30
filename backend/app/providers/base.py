@@ -45,6 +45,16 @@ class RerankResult:
     score: float
 
 
+@dataclass(slots=True)
+class PromptGuardResult:
+    """Prompt safety evaluation result."""
+
+    is_safe: bool
+    safety_level: str
+    categories: tuple[str, ...] = ()
+    latency_ms: int = 0
+
+
 PageProgressCallback = Callable[[int, int, OCRPageResult], Awaitable[None]]
 
 
@@ -81,16 +91,7 @@ class EmbeddingProvider(Protocol):
 
 
 class LLMProvider(Protocol):
-    """Contract for chat & query-rewriting LLM providers."""
-
-    async def rewrite_query(
-        self,
-        question: str,
-        history: list[dict[str, str]],
-        model: str | None = None,
-    ) -> str:
-        """Rewrite a follow-up question into a standalone search query."""
-        ...
+    """Contract for chat streaming LLM providers."""
 
     def stream_chat(
         self,
@@ -117,4 +118,20 @@ class RerankerProvider(Protocol):
         top_n: int,
     ) -> list[RerankResult]:
         """Score and return top_n candidates ordered by relevance."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify reranker service availability."""
+        ...
+
+
+class PromptGuardProvider(Protocol):
+    """Contract for optional prompt safety / injection guard providers."""
+
+    async def check_prompt(self, text: str) -> PromptGuardResult:
+        """Evaluate whether a user prompt is safe to process."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify prompt guard availability."""
         ...

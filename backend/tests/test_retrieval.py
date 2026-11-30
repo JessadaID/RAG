@@ -1,10 +1,22 @@
-"""Tests for Hybrid RRF retrieval parent deduplication and reranker toggle."""
+"""Tests for Hybrid RRF retrieval parent deduplication, blending, and reranker toggle."""
 
+import json
+import math
+from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
+import pytest
+
+from app.core.config import Settings
 from app.providers.base import RerankCandidate, RerankResult
-from app.providers.reranker import DisabledReranker
-from app.services.retrieval import HYBRID_RRF_SQL, RetrievalService, deduplicate_parent_rows
+from app.providers.reranker import DisabledReranker, HTTPReranker
+from app.services.retrieval import (
+    HYBRID_RRF_SQL,
+    RetrievalService,
+    deduplicate_parent_rows,
+    normalize_rrf_score,
+)
 
 
 def test_deduplicate_parent_rows_keeps_highest_scoring_child() -> None:
@@ -88,3 +100,191 @@ def test_hybrid_rrf_sql_casts_weights_to_float() -> None:
     assert "CAST(:lexical_weight AS double precision)" in sql_text
     assert "CAST(:rrf_k + v.rank_vector AS double precision)" in sql_text
     assert "CAST(:rrf_k + t.rank_text AS double precision)" in sql_text
+
+
+class _ContextRecordingEmbedding:
+    def __init__(self) -> None:
+        self.batch_calls: list[list[str]] = []
+
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        self.batch_calls.append(texts)
+        mapping = {
+            "ต้องใช้เอกสารอะไรบ้าง?": [1.0, 0.0],
+            "นโยบายการลาป่วย": [0.0, 1.0],
+        }
+        return [mapping.get(t, [0.5, 0.5]) for t in texts]
+
+    async def embed_query(self, query: str) -> list[float]:
+        _ = query
+        return [1.0, 0.0]
+
+    async def health_check(self) -> dict[str, str]:
+        return {"status": "healthy"}
+
+
+class _RecordingAsyncSession:
+    def __init__(self) -> None:
+        self.executed_params: list[dict[str, object]] = []
+
+    async def execute(
+        self,
+        stmt: object,
+        params: dict[str, object] | None = None,
+    ) -> SimpleNamespace:
+        _ = stmt
+        if params is not None:
+            self.executed_params.append(params)
+        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: []))
+
+
+async def test_retrieval_search_blends_context_vectors_and_uses_or_lexical() -> None:
+    embedding = _ContextRecordingEmbedding()
+    service = RetrievalService(embedding, DisabledReranker())
+    db_session = _RecordingAsyncSession()
+
+    res = await service.search(
+        db_session,  # type: ignore[arg-type]
+        uuid4(),
+        "ต้องใช้เอกสารอะไรบ้าง?",
+        context_queries=("นโยบายการลาป่วย",),
+        dense_weights=(0.70, 0.30),
+        lexical_query_override="เอกสาร OR นโยบาย OR ลาป่วย",
+    )
+
+    assert res == []
+    assert embedding.batch_calls == [["ต้องใช้เอกสารอะไรบ้าง?", "นโยบายการลาป่วย"]]
+    assert len(db_session.executed_params) == 1
+    params = db_session.executed_params[0]
+    assert params["tokenized_query"] == "เอกสาร OR นโยบาย OR ลาป่วย"
+    assert params["raw_query"] == "ต้องใช้เอกสารอะไรบ้าง?"
+    vec = json.loads(str(params["query_embedding"]))
+    assert math.sqrt(vec[0] ** 2 + vec[1] ** 2) == pytest.approx(1.0, abs=1e-6)
+    assert vec[0] > vec[1]
+
+
+async def test_http_reranker_infinity_format_timeout_and_health() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"unix": 123})
+        if request.url.path == "/rerank":
+            if b"timeout_case" in request.content:
+                raise httpx.ReadTimeout("timeout", request=request)
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"index": 1, "relevance_score": 0.92},
+                        {"index": 0, "relevance_score": 0.41},
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        settings = Settings(
+            reranker_provider="http",
+            reranker_api_url="http://localhost:8002/rerank",
+            reranker_model="BAAI/bge-reranker-v2-m3",
+            reranker_timeout_seconds=1.5,
+        )
+        reranker = HTTPReranker(client, settings)
+        candidates = [
+            RerankCandidate(id="doc1", text="first", score=0.5),
+            RerankCandidate(id="doc2", text="second", score=0.4),
+        ]
+
+        ranked = await reranker.rerank("ลาป่วย", candidates, top_n=2)
+        assert ranked == [
+            RerankResult(id="doc2", score=0.92),
+            RerankResult(id="doc1", score=0.41),
+        ]
+
+        fallback = await reranker.rerank("timeout_case", candidates, top_n=2)
+        assert fallback == [
+            RerankResult(id="doc1", score=0.5),
+            RerankResult(id="doc2", score=0.4),
+        ]
+
+        health = await reranker.health_check()
+        assert health["status"] == "healthy"
+        assert health["model"] == "BAAI/bge-reranker-v2-m3"
+
+
+def test_normalize_rrf_score_scales_to_unit_interval() -> None:
+    assert normalize_rrf_score(
+        (0.6 / 61.0) + (0.4 / 61.0),
+        dense_weight=0.6,
+        lexical_weight=0.4,
+    ) == pytest.approx(1.0)
+    assert normalize_rrf_score(
+        0.6 / 61.0,
+        dense_weight=0.6,
+        lexical_weight=0.4,
+    ) == pytest.approx(0.6)
+    assert normalize_rrf_score(
+        0.4 / 61.0,
+        dense_weight=0.6,
+        lexical_weight=0.4,
+    ) == pytest.approx(0.4)
+    assert normalize_rrf_score(0.01, dense_weight=0.0, lexical_weight=0.0) == 0.0
+    assert normalize_rrf_score(-0.1, dense_weight=0.6, lexical_weight=0.4) == 0.0
+    assert normalize_rrf_score(0.0, dense_weight=0.6, lexical_weight=0.4) == 0.0
+    assert normalize_rrf_score(0.05, dense_weight=0.6, lexical_weight=0.4) == 1.0
+
+
+class _StaticRowsAsyncSession:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self._rows = rows
+
+    async def execute(
+        self,
+        stmt: object,
+        params: dict[str, object] | None = None,
+    ) -> SimpleNamespace:
+        _ = stmt
+        if params is None:
+            return SimpleNamespace()
+        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: self._rows))
+
+
+async def test_retrieval_search_normalizes_rrf_scores_without_reranker() -> None:
+    p1, p2 = uuid4(), uuid4()
+    doc_id = uuid4()
+    db_session = _StaticRowsAsyncSession(
+        [
+            {
+                "parent_id": p1,
+                "document_id": doc_id,
+                "filename": "doc.pdf",
+                "page_number": 1,
+                "page_end": 1,
+                "parent_heading_path": "บทที่ 1",
+                "child_snippet": "snippet 1",
+                "parent_content": "full parent 1",
+                "rrf_score": 1.0 / 61.0,
+            },
+            {
+                "parent_id": p2,
+                "document_id": doc_id,
+                "filename": "doc.pdf",
+                "page_number": 2,
+                "page_end": 2,
+                "parent_heading_path": "บทที่ 2",
+                "child_snippet": "snippet 2",
+                "parent_content": "full parent 2",
+                "rrf_score": 0.6 / 61.0,
+            },
+        ]
+    )
+    service = RetrievalService(_ContextRecordingEmbedding(), DisabledReranker())
+
+    parents = await service.search(
+        db_session,  # type: ignore[arg-type]
+        uuid4(),
+        "ต้องใช้เอกสารอะไรบ้าง?",
+        use_reranker=False,
+    )
+
+    assert len(parents) == 2
+    assert parents[0].score == pytest.approx(1.0)
+    assert parents[1].score == pytest.approx(0.6)

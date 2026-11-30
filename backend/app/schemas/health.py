@@ -9,7 +9,6 @@ class ModelSettingsResponse(BaseModel):
     """Runtime model defaults and cache configuration read from .env."""
 
     groq_default_model: str
-    groq_rewrite_model: str
     groq_available_models: list[str]
     embedding_model: str
     embedding_dimension: int
@@ -17,6 +16,9 @@ class ModelSettingsResponse(BaseModel):
     ocr_api_base_url: str
     cache_enabled: bool
     reranker_provider: str
+    reranker_model: str
+    prompt_guard_provider: str
+    prompt_guard_model: str
 
 
 class ComponentHealth(BaseModel):
@@ -36,4 +38,6 @@ class SystemHealthResponse(BaseModel):
     ocr_server: ComponentHealth
     ollama: ComponentHealth
     groq: ComponentHealth
+    reranker: ComponentHealth
+    prompt_guard: ComponentHealth
     cache_stats: dict[str, Any]

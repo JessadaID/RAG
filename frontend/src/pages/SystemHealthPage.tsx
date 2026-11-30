@@ -29,6 +29,11 @@ const STATUS_META: Record<string, StatusMeta> = {
     badgeClass: 'bg-red-500/12 border-red-400/30 text-red-300',
     dotClass: 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.85)]',
   },
+  disabled: {
+    label: 'ปิดใช้งาน',
+    badgeClass: 'bg-white/[0.06] border-white/[0.10] text-slate-300',
+    dotClass: 'bg-slate-400',
+  },
 };
 
 function getStatusMeta(status: string): StatusMeta {
@@ -36,7 +41,7 @@ function getStatusMeta(status: string): StatusMeta {
 }
 
 const OverallStatusBanner: React.FC<{ health: SystemHealth }> = ({ health }) => {
-  const components = [
+  const coreComponents = [
     health.postgres,
     health.redis,
     health.arq_worker,
@@ -44,6 +49,10 @@ const OverallStatusBanner: React.FC<{ health: SystemHealth }> = ({ health }) => 
     health.ollama,
     health.groq,
   ];
+  const optionalComponents = [health.reranker, health.prompt_guard].filter(
+    (c) => c && c.status !== 'disabled'
+  );
+  const components = [...coreComponents, ...optionalComponents];
   const healthyCount = components.filter((c) => c.status === 'healthy').length;
   const totalCount = components.length;
   const allHealthy = healthyCount === totalCount;
@@ -294,6 +303,8 @@ export const SystemHealthPage: React.FC = () => {
             <HealthCard title="OpenThai 2.1 OCR" component={health.ocr_server} />
             <HealthCard title="Ollama (BAAI/bge-m3)" component={health.ollama} />
             <HealthCard title="Groq LLM API" component={health.groq} />
+            <HealthCard title="Reranker (bge-reranker-v2-m3)" component={health.reranker} />
+            <HealthCard title="Prompt Guard (Qwen3Guard)" component={health.prompt_guard} />
           </div>
 
           <RedisCacheCard

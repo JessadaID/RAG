@@ -404,7 +404,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                           : 'text-slate-200 w-full max-w-3xl'
                           }`}
                       >
-                        {msg.role === 'assistant' && msg.rewritten_query && (
+                        {msg.role === 'assistant' && (msg.cache_hit || msg.latency_ms !== null) && (
                           <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                             <div className="flex items-center gap-2 shrink-0">
                               {msg.cache_hit && (

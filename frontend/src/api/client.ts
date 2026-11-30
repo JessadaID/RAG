@@ -115,8 +115,11 @@ export interface SSEHandlers {
   onMeta?: (data: {
     session_id: string;
     model: string;
-    rewritten_query: string;
+    rewritten_query: string | null;
+    is_follow_up?: boolean;
     cache_hit: boolean;
+    guard_blocked?: boolean;
+    guard_categories?: string[];
   }) => void;
   onCitations?: (data: { citations: unknown[] }) => void;
   onToken?: (data: { delta: string }) => void;

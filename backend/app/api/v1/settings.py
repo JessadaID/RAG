@@ -16,7 +16,6 @@ async def get_model_settings(
     """Expose .env-configured Groq models, embedding, OCR, and cache flags to Frontend."""
     return ModelSettingsResponse(
         groq_default_model=settings.groq_model,
-        groq_rewrite_model=settings.groq_rewrite_model,
         groq_available_models=settings.groq_available_models_list,
         embedding_model=settings.embedding_model,
         embedding_dimension=settings.embedding_dimension,
@@ -24,4 +23,7 @@ async def get_model_settings(
         ocr_api_base_url=settings.ocr_api_base_url,
         cache_enabled=settings.cache_enabled,
         reranker_provider=settings.reranker_provider,
+        reranker_model=settings.reranker_model,
+        prompt_guard_provider=settings.prompt_guard_provider,
+        prompt_guard_model=settings.prompt_guard_model,
     )

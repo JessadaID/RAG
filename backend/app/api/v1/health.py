@@ -1,5 +1,6 @@
 """System health check and cache management endpoints."""
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -13,9 +14,12 @@ from app.api.deps import (
     get_embedding_provider,
     get_llm_provider,
     get_ocr_provider,
+    get_prompt_guard_provider,
     get_redis,
+    get_reranker_provider,
 )
 from app.core.redis import CacheService
+from app.providers.base import PromptGuardProvider, RerankerProvider
 from app.providers.embedding import OllamaEmbeddingProvider
 from app.providers.llm import GroqLLMProvider
 from app.providers.ocr import OpenThaiOCRProvider
@@ -32,8 +36,10 @@ async def system_health(
     ocr_provider: OpenThaiOCRProvider = Depends(get_ocr_provider),
     embedding_provider: OllamaEmbeddingProvider = Depends(get_embedding_provider),
     llm_provider: GroqLLMProvider = Depends(get_llm_provider),
+    reranker: RerankerProvider = Depends(get_reranker_provider),
+    prompt_guard: PromptGuardProvider = Depends(get_prompt_guard_provider),
 ) -> SystemHealthResponse:
-    """Inspect health of PostgreSQL (pgvector/pg_trgm), Redis, ARQ, OCR, Ollama, and Groq."""
+    """Inspect health of core services, optional reranker, and local prompt guard."""
     # PostgreSQL + extensions check
     pg_details: dict[str, Any] = {}
     try:
@@ -74,17 +80,27 @@ async def system_health(
         "memory_used_human": "unavailable",
     }
 
-    ocr_info = await ocr_provider.health_check()
-    ollama_info = await embedding_provider.health_check()
-    groq_info = await llm_provider.health_check()
+    ocr_info, ollama_info, groq_info, reranker_info, guard_info = await asyncio.gather(
+        ocr_provider.health_check(),
+        embedding_provider.health_check(),
+        llm_provider.health_check(),
+        reranker.health_check(),
+        prompt_guard.health_check(),
+    )
 
+    reranker_status = str(reranker_info.get("status", "unhealthy"))
+    guard_status = str(guard_info.get("status", "unhealthy"))
     statuses = [
         pg_status,
         redis_status,
-        ocr_info.get("status", "unhealthy"),
-        ollama_info.get("status", "unhealthy"),
-        groq_info.get("status", "unhealthy"),
+        str(ocr_info.get("status", "unhealthy")),
+        str(ollama_info.get("status", "unhealthy")),
+        str(groq_info.get("status", "unhealthy")),
     ]
+    if reranker_status != "disabled":
+        statuses.append(reranker_status)
+    if guard_status != "disabled":
+        statuses.append(guard_status)
     overall = "healthy" if all(s == "healthy" for s in statuses) else "degraded"
 
     return SystemHealthResponse(
@@ -104,6 +120,8 @@ async def system_health(
         groq=ComponentHealth(
             status=str(groq_info.get("status", "unhealthy")), details=groq_info
         ),
+        reranker=ComponentHealth(status=reranker_status, details=reranker_info),
+        prompt_guard=ComponentHealth(status=guard_status, details=guard_info),
         cache_stats=cache_stats,
     )
 

@@ -100,7 +100,6 @@ export interface ChatSessionDetail extends ChatSession {
 
 export interface ModelSettings {
   groq_default_model: string;
-  groq_rewrite_model: string;
   groq_available_models: string[];
   embedding_model: string;
   embedding_dimension: number;
@@ -108,10 +107,13 @@ export interface ModelSettings {
   ocr_api_base_url: string;
   cache_enabled: boolean;
   reranker_provider: string;
+  reranker_model: string;
+  prompt_guard_provider: string;
+  prompt_guard_model: string;
 }
 
 export interface ComponentHealth {
-  status: 'healthy' | 'degraded' | 'unhealthy' | string;
+  status: 'healthy' | 'degraded' | 'unhealthy' | 'disabled' | string;
   details: Record<string, unknown>;
 }
 
@@ -131,5 +133,7 @@ export interface SystemHealth {
   ocr_server: ComponentHealth;
   ollama: ComponentHealth;
   groq: ComponentHealth;
+  reranker: ComponentHealth;
+  prompt_guard: ComponentHealth;
   cache_stats: CacheStats;
 }

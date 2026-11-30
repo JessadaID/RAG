@@ -16,7 +16,9 @@ from app.api.deps import (
     get_embedding_provider,
     get_llm_provider,
     get_ocr_provider,
+    get_prompt_guard_provider,
     get_redis,
+    get_reranker_provider,
     get_storage,
 )
 from app.api.v1.router import api_router
@@ -63,6 +65,10 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
         async def health_check(self) -> dict[str, str]:
             return {"status": "healthy"}
 
+    class _MockDisabledProvider:
+        async def health_check(self) -> dict[str, str]:
+            return {"status": "disabled", "provider": "disabled"}
+
     class _MockArq:
         async def enqueue_job(self, *args: object, **kwargs: object) -> SimpleNamespace:
             _ = (args, kwargs)
@@ -77,6 +83,8 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
     app.dependency_overrides[get_ocr_provider] = lambda: _MockProvider()
     app.dependency_overrides[get_embedding_provider] = lambda: _MockProvider()
     app.dependency_overrides[get_llm_provider] = lambda: _MockProvider()
+    app.dependency_overrides[get_reranker_provider] = lambda: _MockDisabledProvider()
+    app.dependency_overrides[get_prompt_guard_provider] = lambda: _MockDisabledProvider()
     return app
 
 
@@ -85,6 +93,7 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         groq_model="llama-3.3-70b-versatile",
         groq_available_models="llama-3.3-70b-versatile,qwen/qwen3-32b",
         cache_enabled=False,
+        prompt_guard_provider="disabled",
     )
     app = _build_test_app(settings, LocalStorageService(tmp_path), FakeRedis())
 
@@ -94,13 +103,20 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         body = res_models.json()
         assert body["groq_default_model"] == "llama-3.3-70b-versatile"
         assert body["cache_enabled"] is False
+        assert "groq_rewrite_model" not in body
+        assert body["reranker_model"] == "BAAI/bge-reranker-v2-m3"
+        assert body["prompt_guard_provider"] == "disabled"
+        assert body["prompt_guard_model"] == "sileader/qwen3guard:0.6b"
         assert "qwen/qwen3-32b" in body["groq_available_models"]
 
         res_health = await client.get("/api/v1/health")
         assert res_health.status_code == 200
         health = res_health.json()
+        assert health["status"] == "healthy"
         assert health["postgres"]["status"] == "healthy"
         assert health["redis"]["details"]["cache_enabled"] is False
+        assert health["reranker"]["status"] == "disabled"
+        assert health["prompt_guard"]["status"] == "disabled"
 
 
 async def test_upload_rejects_non_pdf_file(tmp_path) -> None:
