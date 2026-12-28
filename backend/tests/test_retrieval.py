@@ -104,18 +104,13 @@ def test_hybrid_rrf_sql_casts_weights_to_float() -> None:
 
 class _ContextRecordingEmbedding:
     def __init__(self) -> None:
-        self.batch_calls: list[list[str]] = []
+        self.query_calls: list[str] = []
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        self.batch_calls.append(texts)
-        mapping = {
-            "ต้องใช้เอกสารอะไรบ้าง?": [1.0, 0.0],
-            "นโยบายการลาป่วย": [0.0, 1.0],
-        }
-        return [mapping.get(t, [0.5, 0.5]) for t in texts]
+        return [[1.0, 0.0] for _ in texts]
 
     async def embed_query(self, query: str) -> list[float]:
-        _ = query
+        self.query_calls.append(query)
         return [1.0, 0.0]
 
     async def health_check(self) -> dict[str, str]:
@@ -137,7 +132,7 @@ class _RecordingAsyncSession:
         return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: []))
 
 
-async def test_retrieval_search_blends_context_vectors_and_uses_or_lexical() -> None:
+async def test_retrieval_search_embeds_rewritten_query_directly() -> None:
     embedding = _ContextRecordingEmbedding()
     service = RetrievalService(embedding, DisabledReranker())
     db_session = _RecordingAsyncSession()
@@ -145,21 +140,16 @@ async def test_retrieval_search_blends_context_vectors_and_uses_or_lexical() -> 
     res = await service.search(
         db_session,  # type: ignore[arg-type]
         uuid4(),
-        "ต้องใช้เอกสารอะไรบ้าง?",
-        context_queries=("นโยบายการลาป่วย",),
-        dense_weights=(0.70, 0.30),
-        lexical_query_override="เอกสาร OR นโยบาย OR ลาป่วย",
+        "เอกสารที่ต้องใช้สำหรับลาป่วย",
     )
 
     assert res == []
-    assert embedding.batch_calls == [["ต้องใช้เอกสารอะไรบ้าง?", "นโยบายการลาป่วย"]]
+    assert embedding.query_calls == ["เอกสารที่ต้องใช้สำหรับลาป่วย"]
     assert len(db_session.executed_params) == 1
     params = db_session.executed_params[0]
-    assert params["tokenized_query"] == "เอกสาร OR นโยบาย OR ลาป่วย"
-    assert params["raw_query"] == "ต้องใช้เอกสารอะไรบ้าง?"
+    assert params["raw_query"] == "เอกสารที่ต้องใช้สำหรับลาป่วย"
     vec = json.loads(str(params["query_embedding"]))
     assert math.sqrt(vec[0] ** 2 + vec[1] ** 2) == pytest.approx(1.0, abs=1e-6)
-    assert vec[0] > vec[1]
 
 
 async def test_http_reranker_infinity_format_timeout_and_health() -> None:
@@ -288,3 +278,88 @@ async def test_retrieval_search_normalizes_rrf_scores_without_reranker() -> None
     assert len(parents) == 2
     assert parents[0].score == pytest.approx(1.0)
     assert parents[1].score == pytest.approx(0.6)
+
+
+class _FakeThresholdReranker:
+    def __init__(self, scores: list[float]) -> None:
+        self._scores = scores
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RerankCandidate],
+        *,
+        top_n: int = 5,
+    ) -> list[RerankResult]:
+        _ = (query, top_n)
+        return [
+            RerankResult(id=c.id, score=s)
+            for c, s in zip(candidates, self._scores, strict=False)
+        ]
+
+    async def health_check(self) -> dict[str, str]:
+        return {"status": "healthy"}
+
+
+async def test_retrieval_passes_similarity_thresholds_and_filters_low_rerank_scores() -> None:
+    p1, p2 = uuid4(), uuid4()
+    doc_id = uuid4()
+    rows = [
+        {
+            "parent_id": p1,
+            "document_id": doc_id,
+            "filename": "doc.pdf",
+            "page_number": 1,
+            "page_end": 1,
+            "parent_heading_path": "บทที่ 1",
+            "child_snippet": "snippet 1",
+            "parent_content": "full parent 1",
+            "rrf_score": 0.9 / 61.0,
+        },
+        {
+            "parent_id": p2,
+            "document_id": doc_id,
+            "filename": "doc.pdf",
+            "page_number": 2,
+            "page_end": 2,
+            "parent_heading_path": "บทที่ 2",
+            "child_snippet": "snippet 2",
+            "parent_content": "full parent 2",
+            "rrf_score": 0.6 / 61.0,
+        },
+    ]
+
+    assert "min_vector_similarity" in HYBRID_RRF_SQL.text
+    assert "exact_trgm_threshold" in HYBRID_RRF_SQL.text
+
+    # Keep only items >= min_reranker_score (0.05)
+    service_partial = RetrievalService(
+        _ContextRecordingEmbedding(),
+        _FakeThresholdReranker([0.82, 0.02]),
+        min_vector_similarity=0.55,
+        exact_lexical_trgm_threshold=0.80,
+        min_reranker_score=0.05,
+    )
+    partial = await service_partial.search(
+        _StaticRowsAsyncSession(rows),  # type: ignore[arg-type]
+        uuid4(),
+        "การจัดการสารก่อภูมิแพ้ในอาหาร",
+        use_reranker=True,
+    )
+    assert len(partial) == 1
+    assert partial[0].parent_id == p1
+    assert partial[0].score == pytest.approx(0.82)
+
+    # When all candidates fall below min_reranker_score, return [] (do not fall back)
+    service_none = RetrievalService(
+        _ContextRecordingEmbedding(),
+        _FakeThresholdReranker([0.03, 0.01]),
+        min_reranker_score=0.05,
+    )
+    empty = await service_none.search(
+        _StaticRowsAsyncSession(rows),  # type: ignore[arg-type]
+        uuid4(),
+        "กี่โมงแล้ว",
+        use_reranker=True,
+    )
+    assert empty == []

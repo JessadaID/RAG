@@ -21,6 +21,18 @@ class CitationItem(BaseModel):
     score: float
 
 
+class ToolCallTraceItem(BaseModel):
+    """Recorded tool invocation and result for an assistant turn."""
+
+    tool_call_id: str
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    output: str = ""
+    error: str | None = None
+    duration_ms: int | None = None
+
+
 class ChatSessionCreate(BaseModel):
     """Request body for creating a chat session."""
 
@@ -37,8 +49,8 @@ class ChatMessageResponse(BaseModel):
     content: str
     rewritten_query: str | None = None
     citations: list[CitationItem] = Field(default_factory=list)
+    tool_calls: list[ToolCallTraceItem] = Field(default_factory=list)
     latency_ms: int | None = None
-    cache_hit: bool = False
     token_usage: dict[str, Any] | None = None
     created_at: datetime
 
@@ -71,4 +83,4 @@ class ChatStreamRequest(BaseModel):
     dense_weight: float | None = Field(default=None, ge=0.0, le=1.0)
     lexical_weight: float | None = Field(default=None, ge=0.0, le=1.0)
     use_reranker: bool | None = None
-    use_cache: bool | None = None
+    use_tools: bool | None = None

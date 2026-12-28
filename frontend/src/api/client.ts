@@ -8,6 +8,7 @@ import type {
   DocumentProgress,
   ModelSettings,
   SystemHealth,
+  ToolCallTraceItem,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -105,10 +106,6 @@ export const api = {
   // Settings & Health
   getModelSettings: () => requestJson<ModelSettings>('/settings/models'),
   getHealth: () => requestJson<SystemHealth>('/health'),
-  clearCache: () =>
-    requestJson<{ cleared_keys: number; cache_enabled: boolean }>('/health/cache/clear', {
-      method: 'POST',
-    }),
 };
 
 export interface SSEHandlers {
@@ -116,18 +113,21 @@ export interface SSEHandlers {
     session_id: string;
     model: string;
     rewritten_query: string | null;
-    is_follow_up?: boolean;
-    cache_hit: boolean;
+    was_rewritten?: boolean;
+    rewrite_latency_ms?: number;
+    rewrite_fallback?: boolean;
     guard_blocked?: boolean;
     guard_categories?: string[];
   }) => void;
   onCitations?: (data: { citations: unknown[] }) => void;
+  onToolCall?: (data: ToolCallTraceItem) => void;
+  onToolResult?: (data: ToolCallTraceItem) => void;
   onToken?: (data: { delta: string }) => void;
   onDone?: (data: {
     message_id: string;
     latency_ms: number;
-    cache_hit: boolean;
     token_usage: Record<string, unknown> | null;
+    tool_calls_count?: number;
   }) => void;
   onError?: (data: { detail: string }) => void;
 }
@@ -174,6 +174,8 @@ export async function streamChatMessage(
     const parsed = JSON.parse(dataLines.join('\n'));
     if (eventName === 'meta') handlers.onMeta?.(parsed);
     else if (eventName === 'citations') handlers.onCitations?.(parsed);
+    else if (eventName === 'tool_call') handlers.onToolCall?.(parsed);
+    else if (eventName === 'tool_result') handlers.onToolResult?.(parsed);
     else if (eventName === 'token') handlers.onToken?.(parsed);
     else if (eventName === 'done') handlers.onDone?.(parsed);
     else if (eventName === 'error') handlers.onError?.(parsed);

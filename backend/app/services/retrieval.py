@@ -8,15 +8,18 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import (
+    DEFAULT_COLLECTION_TOP_K,
+    DEFAULT_EXACT_LEXICAL_TRGM_THRESHOLD,
     DEFAULT_HNSW_EF_SEARCH,
     DEFAULT_MIN_FETCH_LIMIT,
+    DEFAULT_MIN_RERANKER_SCORE,
+    DEFAULT_MIN_VECTOR_SIMILARITY,
     DEFAULT_OVERSAMPLE_MULTIPLIER,
     DEFAULT_RRF_K,
     DEFAULT_TRGM_SIMILARITY_THRESHOLD,
 )
 from app.core.tokenizer import build_lexical_websearch_query, extract_search_terms
 from app.providers.base import EmbeddingProvider, RerankCandidate, RerankerProvider
-from app.services.query_context import blend_vectors, select_dense_weights
 
 HYBRID_RRF_SQL = text(
     """
@@ -28,12 +31,22 @@ HYBRID_RRF_SQL = text(
             ) AS rank_vector
         FROM child_chunks c
         WHERE c.collection_id = :collection_id
+          AND (
+              CAST(:min_vector_similarity AS double precision) <= 0.0
+              OR (1.0 - (c.embedding <=> CAST(:query_embedding AS vector)))
+                 >= CAST(:min_vector_similarity AS double precision)
+          )
         ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
         LIMIT :fetch_limit
     ),
     text_search AS (
         SELECT
             c.id,
+            (
+                :tokenized_query <> ''
+                AND c.tsv @@ websearch_to_tsquery('simple', :tokenized_query)
+            ) AS fts_hit,
+            word_similarity(:raw_query, c.content) AS trgm_score,
             ROW_NUMBER() OVER (
                 ORDER BY
                     ts_rank_cd(c.tsv, websearch_to_tsquery('simple', :tokenized_query)) DESC,
@@ -62,6 +75,12 @@ HYBRID_RRF_SQL = text(
             ) AS rrf_score
         FROM vector_search v
         FULL OUTER JOIN text_search t ON v.id = t.id
+        WHERE v.id IS NOT NULL
+           OR CAST(:min_vector_similarity AS double precision) <= 0.0
+           OR (
+               COALESCE(t.fts_hit, FALSE)
+               AND COALESCE(t.trgm_score, 0.0) >= CAST(:exact_trgm_threshold AS double precision)
+           )
     )
     SELECT
         f.child_id,
@@ -155,26 +174,16 @@ class RetrievalService:
         self,
         embedding_provider: EmbeddingProvider,
         reranker: RerankerProvider,
+        *,
+        min_vector_similarity: float = DEFAULT_MIN_VECTOR_SIMILARITY,
+        exact_lexical_trgm_threshold: float = DEFAULT_EXACT_LEXICAL_TRGM_THRESHOLD,
+        min_reranker_score: float = DEFAULT_MIN_RERANKER_SCORE,
     ) -> None:
         self.embedding_provider = embedding_provider
         self.reranker = reranker
-
-    async def _embed_query_with_context(
-        self,
-        cleaned_query: str,
-        context_queries: tuple[str, ...],
-        dense_weights: tuple[float, ...] | None,
-    ) -> list[float]:
-        if not context_queries:
-            return await self.embedding_provider.embed_query(cleaned_query)
-
-        vectors = await self.embedding_provider.embed_texts([cleaned_query, *context_queries])
-        weights = (
-            dense_weights
-            if dense_weights is not None and len(dense_weights) >= len(vectors)
-            else select_dense_weights(len(vectors) - 1)
-        )
-        return blend_vectors(vectors, weights)
+        self.min_vector_similarity = min_vector_similarity
+        self.exact_lexical_trgm_threshold = exact_lexical_trgm_threshold
+        self.min_reranker_score = min_reranker_score
 
     async def search(
         self,
@@ -182,29 +191,18 @@ class RetrievalService:
         collection_id: UUID,
         query: str,
         *,
-        top_k: int = 5,
+        top_k: int = DEFAULT_COLLECTION_TOP_K,
         dense_weight: float = 0.6,
         lexical_weight: float = 0.4,
         use_reranker: bool = False,
-        context_queries: tuple[str, ...] = (),
-        dense_weights: tuple[float, ...] | None = None,
-        lexical_query_override: str | None = None,
     ) -> list[RetrievedParent]:
         """Run Hybrid Search in PostgreSQL and return top_k deduplicated Parent chunks."""
         cleaned_query = query.strip()
         if not cleaned_query:
             return []
 
-        query_embedding = await self._embed_query_with_context(
-            cleaned_query,
-            context_queries,
-            dense_weights,
-        )
-        tokenized_query = (
-            lexical_query_override
-            if lexical_query_override is not None
-            else build_lexical_websearch_query(extract_search_terms(cleaned_query))
-        )
+        query_embedding = await self.embedding_provider.embed_query(cleaned_query)
+        tokenized_query = build_lexical_websearch_query(extract_search_terms(cleaned_query))
         vector_literal = "[" + ",".join(f"{v:.8f}" for v in query_embedding) + "]"
         fetch_limit = max(top_k * DEFAULT_OVERSAMPLE_MULTIPLIER, DEFAULT_MIN_FETCH_LIMIT)
         candidate_limit = fetch_limit
@@ -218,6 +216,8 @@ class RetrievalService:
                 "tokenized_query": tokenized_query,
                 "raw_query": cleaned_query,
                 "trgm_threshold": DEFAULT_TRGM_SIMILARITY_THRESHOLD,
+                "min_vector_similarity": self.min_vector_similarity,
+                "exact_trgm_threshold": self.exact_lexical_trgm_threshold,
                 "dense_weight": dense_weight,
                 "lexical_weight": lexical_weight,
                 "rrf_k": DEFAULT_RRF_K,
@@ -238,20 +238,23 @@ class RetrievalService:
                 rrf_k=DEFAULT_RRF_K,
             )
 
-        if use_reranker and len(parents) > 1:
+        if use_reranker and parents:
             candidates = [
                 RerankCandidate(id=str(p.parent_id), text=p.parent_content, score=p.score)
                 for p in parents[: max(top_k * 3, 15)]
             ]
             reranked = await self.reranker.rerank(cleaned_query, candidates, top_n=top_k)
-            by_id = {str(p.parent_id): p for p in parents}
-            ordered: list[RetrievedParent] = []
-            for item in reranked:
-                parent = by_id.get(item.id)
-                if parent is not None:
-                    parent.score = min(1.0, max(0.0, float(item.score)))
-                    ordered.append(parent)
-            if ordered:
+            if reranked:
+                by_id = {str(p.parent_id): p for p in parents}
+                ordered: list[RetrievedParent] = []
+                for item in reranked:
+                    clamped = min(1.0, max(0.0, float(item.score)))
+                    if clamped < self.min_reranker_score:
+                        continue
+                    parent = by_id.get(item.id)
+                    if parent is not None:
+                        parent.score = clamped
+                        ordered.append(parent)
                 return ordered[:top_k]
 
         return parents[:top_k]

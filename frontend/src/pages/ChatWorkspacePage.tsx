@@ -3,12 +3,14 @@ import { ApiError, api, streamChatMessage } from '../api/client';
 import { ChatComposer } from '../components/ChatComposer';
 import { CitationDrawer } from '../components/CitationDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { ToolCallTrace } from '../components/ToolCallTrace';
 import type {
   ChatMessage,
   ChatSession,
   ChatSessionDetail,
   CitationItem,
   Collection,
+  ToolCallTraceItem,
 } from '../types';
 
 interface ChatWorkspacePageProps {
@@ -185,8 +187,8 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       content: question,
       rewritten_query: null,
       citations: [],
+      tool_calls: [],
       latency_ms: null,
-      cache_hit: false,
       token_usage: null,
       created_at: new Date().toISOString(),
     };
@@ -199,8 +201,8 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       content: '',
       rewritten_query: null,
       citations: [],
+      tool_calls: [],
       latency_ms: null,
-      cache_hit: false,
       token_usage: null,
       created_at: new Date().toISOString(),
     };
@@ -236,7 +238,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                       ? {
                         ...m,
                         rewritten_query: meta.rewritten_query,
-                        cache_hit: meta.cache_hit,
                       }
                       : m
                   ),
@@ -253,6 +254,55 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                   items: prev.items.map((m) =>
                     m.id === assistantTempId ? { ...m, citations: cits } : m
                   ),
+                }
+            );
+          },
+          onToolCall: (tc: ToolCallTraceItem) => {
+            const normalized: ToolCallTraceItem = {
+              ...tc,
+              status: 'running',
+              output: tc.output ?? '',
+              error: tc.error ?? null,
+              duration_ms: tc.duration_ms ?? null,
+            };
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                  ...prev,
+                  items: prev.items.map((m) => {
+                    if (m.id !== assistantTempId) return m;
+                    const existing = m.tool_calls ?? [];
+                    const idx = existing.findIndex(
+                      (item) => item.tool_call_id === normalized.tool_call_id
+                    );
+                    const nextCalls =
+                      idx >= 0
+                        ? existing.map((item, i) => (i === idx ? normalized : item))
+                        : [...existing, normalized];
+                    return { ...m, tool_calls: nextCalls };
+                  }),
+                }
+            );
+          },
+          onToolResult: (res: ToolCallTraceItem) => {
+            setMessageState((prev) =>
+              prev.sessionId !== targetSessionId
+                ? prev
+                : {
+                  ...prev,
+                  items: prev.items.map((m) => {
+                    if (m.id !== assistantTempId) return m;
+                    const existing = m.tool_calls ?? [];
+                    const idx = existing.findIndex(
+                      (item) => item.tool_call_id === res.tool_call_id
+                    );
+                    const nextCalls =
+                      idx >= 0
+                        ? existing.map((item, i) => (i === idx ? res : item))
+                        : [...existing, res];
+                    return { ...m, tool_calls: nextCalls };
+                  }),
                 }
             );
           },
@@ -282,7 +332,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                         ...m,
                         id: done.message_id || assistantTempId,
                         latency_ms: done.latency_ms,
-                        cache_hit: done.cache_hit,
                         token_usage: done.token_usage,
                       }
                       : m
@@ -393,7 +442,21 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                     </button>
                   </div>
                 ) : (
-                  messages.map((msg) => (
+                  messages.map((msg, msgIdx) => {
+                    const prevUserContent =
+                      msg.role === 'assistant' &&
+                      msgIdx > 0 &&
+                      messages[msgIdx - 1]?.role === 'user'
+                        ? messages[msgIdx - 1].content.trim()
+                        : '';
+                    const trimmedRewrite = msg.rewritten_query?.trim() ?? '';
+                    const showRewrittenBadge =
+                      msg.role === 'assistant' &&
+                      trimmedRewrite.length > 0 &&
+                      prevUserContent.length > 0 &&
+                      trimmedRewrite.toLowerCase() !== prevUserContent.toLowerCase();
+
+                    return (
                     <div
                       key={msg.id}
                       className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
@@ -404,16 +467,19 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                           : 'text-slate-200 w-full max-w-3xl'
                           }`}
                       >
-                        {msg.role === 'assistant' && (msg.cache_hit || msg.latency_ms !== null) && (
-                          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                            <div className="flex items-center gap-2 shrink-0">
-                              {msg.cache_hit && (
-                                <span className="">
-                                  Cache Hit
-                                </span>
-                              )}
-                              {msg.latency_ms !== null && <span>{msg.latency_ms} ms</span>}
-                            </div>
+                        {msg.role === 'assistant' && (showRewrittenBadge || msg.latency_ms !== null) && (
+                          <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                            {showRewrittenBadge && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-slate-300 max-w-full truncate"
+                                title={trimmedRewrite}
+                              >
+                                คำค้นที่ใช้: {trimmedRewrite}
+                              </span>
+                            )}
+                            {msg.latency_ms !== null && (
+                              <span className="shrink-0">{msg.latency_ms} ms</span>
+                            )}
                           </div>
                         )}
 
@@ -422,12 +488,24 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                             {msg.content}
                           </div>
                         ) : (
-                          <MarkdownRenderer
-                            content={msg.content || (streaming ? 'Thinking...' : '')}
-                            onCitationClick={(idx) =>
-                              openCitationFromMessage(msg.citations, idx)
-                            }
-                          />
+                          <>
+                            {msg.tool_calls && msg.tool_calls.length > 0 && (
+                              <ToolCallTrace toolCalls={msg.tool_calls} />
+                            )}
+                            <MarkdownRenderer
+                              content={
+                                msg.content ||
+                                (streaming
+                                  ? msg.tool_calls?.some((t) => t.status === 'running')
+                                    ? 'กำลังตรวจสอบข้อมูล...'
+                                    : 'Thinking...'
+                                  : '')
+                              }
+                              onCitationClick={(idx) =>
+                                openCitationFromMessage(msg.citations, idx)
+                              }
+                            />
+                          </>
                         )}
 
                         {msg.role === 'assistant' && msg.citations.length > 0 && (
@@ -447,7 +525,8 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                         )}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={bottomRef} />
               </div>

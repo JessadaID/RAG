@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from app.core.config import (
     DEFAULT_CHILD_CHUNK_SIZE,
     DEFAULT_CHILD_OVERLAP,
+    DEFAULT_COLLECTION_MAX_TOKENS,
+    DEFAULT_COLLECTION_TOP_K,
     DEFAULT_PARENT_CHUNK_SIZE,
 )
 
@@ -17,12 +19,13 @@ class CollectionSettings(BaseModel):
 
     groq_model: str | None = None
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
-    max_tokens: int = Field(default=2048, ge=128, le=8192)
-    top_k: int = Field(default=5, ge=1, le=20)
+    max_tokens: int = Field(default=DEFAULT_COLLECTION_MAX_TOKENS, ge=128, le=8192)
+    top_k: int = Field(default=DEFAULT_COLLECTION_TOP_K, ge=1, le=20)
     dense_weight: float = Field(default=0.6, ge=0.0, le=1.0)
     lexical_weight: float = Field(default=0.4, ge=0.0, le=1.0)
     use_reranker: bool = False
-    use_cache: bool = True
+    use_tools: bool = False
+    enabled_tools: list[str] | None = None
     parent_chunk_size: int = Field(default=DEFAULT_PARENT_CHUNK_SIZE, ge=400, le=6000)
     child_chunk_size: int = Field(default=DEFAULT_CHILD_CHUNK_SIZE, ge=150, le=2000)
     child_overlap: int = Field(default=DEFAULT_CHILD_OVERLAP, ge=0, le=400)

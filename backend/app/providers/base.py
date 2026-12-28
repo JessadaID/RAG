@@ -19,12 +19,22 @@ class OCRPageResult:
 
 
 @dataclass(slots=True)
+class LLMToolCall:
+    """Completed tool call request emitted by an LLM provider."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(slots=True)
 class LLMStreamChunk:
-    """Single streaming token delta or final usage summary from an LLM provider."""
+    """Single streaming token delta, tool call batch, or final usage summary."""
 
     delta: str = ""
     finish_reason: str | None = None
     usage: dict[str, Any] | None = None
+    tool_calls: list[LLMToolCall] | None = None
 
 
 @dataclass(slots=True)
@@ -53,6 +63,17 @@ class PromptGuardResult:
     safety_level: str
     categories: tuple[str, ...] = ()
     latency_ms: int = 0
+
+
+@dataclass(slots=True)
+class QueryRewriteResult:
+    """Outcome of rewriting/normalizing a user query for retrieval."""
+
+    rewritten_query: str
+    was_rewritten: bool
+    latency_ms: int = 0
+    fallback_used: bool = False
+    error: str | None = None
 
 
 PageProgressCallback = Callable[[int, int, OCRPageResult], Awaitable[None]]
@@ -95,10 +116,12 @@ class LLMProvider(Protocol):
 
     def stream_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 2048,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream assistant response tokens."""
         ...
@@ -134,4 +157,20 @@ class PromptGuardProvider(Protocol):
 
     async def health_check(self) -> dict[str, Any]:
         """Verify prompt guard availability."""
+        ...
+
+
+class QueryRewriterProvider(Protocol):
+    """Contract for LLM-based query normalization and multi-turn rewriting."""
+
+    async def rewrite_query(
+        self,
+        question: str,
+        history: list[dict[str, str]],
+    ) -> QueryRewriteResult:
+        """Rewrite a user question into a standalone search query."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify query rewriter endpoint availability."""
         ...

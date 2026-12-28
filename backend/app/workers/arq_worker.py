@@ -9,7 +9,7 @@ from redis.asyncio import Redis
 
 from app.core.config import get_settings
 from app.core.database import create_engine_and_sessionmaker
-from app.core.redis import CacheService
+from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
 from app.providers.embedding import OllamaEmbeddingProvider
 from app.providers.ocr import OpenThaiOCRProvider
@@ -23,15 +23,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
     http_client = httpx.AsyncClient()
 
-    cache = CacheService(
-        redis_client,
-        enabled=settings.cache_enabled,
-        embedding_ttl_seconds=settings.cache_embedding_ttl_seconds,
-        answer_ttl_seconds=settings.cache_answer_ttl_seconds,
-    )
+    progress_store = JobProgressStore(redis_client)
     storage = LocalStorageService(settings.resolved_storage_dir)
     ocr_provider = OpenThaiOCRProvider(http_client, settings)
-    embedding_provider = OllamaEmbeddingProvider(http_client, settings, cache)
+    embedding_provider = OllamaEmbeddingProvider(http_client, settings)
 
     ctx["settings"] = settings
     ctx["engine"] = engine
@@ -40,7 +35,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["http_client"] = http_client
     ctx["ingestion_service"] = IngestionService(
         storage=storage,
-        cache=cache,
+        progress_store=progress_store,
         ocr_provider=ocr_provider,
         embedding_provider=embedding_provider,
     )

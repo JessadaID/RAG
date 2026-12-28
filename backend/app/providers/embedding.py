@@ -1,4 +1,4 @@
-"""Ollama dense embedding provider for BAAI/bge-m3 with Redis caching."""
+"""Ollama dense embedding provider for BAAI/bge-m3."""
 
 from typing import Any
 
@@ -6,7 +6,6 @@ import httpx
 
 from app.core.config import DEFAULT_EMBEDDING_BATCH_SIZE, Settings
 from app.core.exceptions import ProviderError
-from app.core.redis import CacheService
 
 
 class OllamaEmbeddingProvider:
@@ -16,13 +15,11 @@ class OllamaEmbeddingProvider:
         self,
         http_client: httpx.AsyncClient,
         settings: Settings,
-        cache: CacheService,
     ) -> None:
         self.http_client = http_client
         self.base_url = settings.ollama_base_url.rstrip("/")
         self.model = settings.embedding_model
         self.expected_dim = settings.embedding_dimension
-        self.cache = cache
 
     async def _call_ollama_embed(self, inputs: list[str]) -> list[list[float]]:
         if not inputs:
@@ -52,31 +49,15 @@ class OllamaEmbeddingProvider:
             raise ProviderError(f"Failed to reach Ollama embedding server: {exc}") from exc
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        """Embed multiple texts in batches, reusing cached embeddings when enabled."""
+        """Embed multiple texts directly in batches."""
         if not texts:
             return []
 
-        ordered: list[list[float] | None] = [None] * len(texts)
-        missing_indices: list[int] = []
-        missing_texts: list[str] = []
-
-        for idx, text in enumerate(texts):
-            cached = await self.cache.get_embedding(self.model, text)
-            if cached is not None and len(cached) == self.expected_dim:
-                ordered[idx] = cached
-            else:
-                missing_indices.append(idx)
-                missing_texts.append(text)
-
-        for start in range(0, len(missing_texts), DEFAULT_EMBEDDING_BATCH_SIZE):
-            batch_texts = missing_texts[start : start + DEFAULT_EMBEDDING_BATCH_SIZE]
-            batch_indices = missing_indices[start : start + DEFAULT_EMBEDDING_BATCH_SIZE]
-            vectors = await self._call_ollama_embed(batch_texts)
-            for idx, txt, vec in zip(batch_indices, batch_texts, vectors, strict=True):
-                ordered[idx] = vec
-                await self.cache.set_embedding(self.model, txt, vec)
-
-        return [vec for vec in ordered if vec is not None]
+        results: list[list[float]] = []
+        for start in range(0, len(texts), DEFAULT_EMBEDDING_BATCH_SIZE):
+            batch_texts = texts[start : start + DEFAULT_EMBEDDING_BATCH_SIZE]
+            results.extend(await self._call_ollama_embed(batch_texts))
+        return results
 
     async def embed_query(self, query: str) -> list[float]:
         """Embed a single search query."""

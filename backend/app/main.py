@@ -14,25 +14,21 @@ from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine_and_sessionmaker
 from app.core.exceptions import register_exception_handlers
-from app.core.redis import CacheService
+from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
+from app.tools import create_default_registry
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Initialize DB engine, Redis cache, ARQ pool, Local Disk storage, and HTTP client."""
+    """Initialize DB engine, Redis ARQ pool/progress store, Local Disk storage, and HTTP client."""
     settings: Settings = get_settings()
     engine, session_factory = create_engine_and_sessionmaker(settings)
     redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
     arq_pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     http_client = httpx.AsyncClient()
     storage = LocalStorageService(settings.resolved_storage_dir)
-    cache = CacheService(
-        redis_client,
-        enabled=settings.cache_enabled,
-        embedding_ttl_seconds=settings.cache_embedding_ttl_seconds,
-        answer_ttl_seconds=settings.cache_answer_ttl_seconds,
-    )
+    progress_store = JobProgressStore(redis_client)
 
     app.state.settings = settings
     app.state.engine = engine
@@ -41,7 +37,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.arq_pool = arq_pool
     app.state.http_client = http_client
     app.state.storage = storage
-    app.state.cache = cache
+    app.state.progress_store = progress_store
+    app.state.tool_registry = create_default_registry()
 
     try:
         yield

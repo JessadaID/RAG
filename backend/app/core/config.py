@@ -25,12 +25,6 @@ DEFAULT_CHILD_OVERLAP = 80
 DEFAULT_MAX_ATOMIC_CHUNK_SIZE = 2800
 MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024
 MAX_HISTORY_TURNS = 6
-FOLLOW_UP_HISTORY_USER_TURNS = 2
-FOLLOW_UP_SHORT_CONTENT_TOKEN_THRESHOLD = 3
-FOLLOW_UP_SHORT_CHAR_THRESHOLD = 28
-FOLLOW_UP_BLEND_WEIGHTS_1 = (0.70, 0.30)
-FOLLOW_UP_BLEND_WEIGHTS_2 = (0.65, 0.25, 0.10)
-FOLLOW_UP_LEXICAL_HISTORY_TERMS = 3
 MAX_LEXICAL_QUERY_TERMS = 12
 JOB_PROGRESS_TTL_SECONDS = 86400
 OCR_MAX_IMAGE_SIDE_PX = 2048
@@ -38,6 +32,26 @@ OCR_MAX_RETRIES = 3
 DEFAULT_RERANKER_TIMEOUT_SECONDS = 5.0
 DEFAULT_PROMPT_GUARD_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROMPT_GUARD_MAX_TOKENS = 64
+DEFAULT_TOOLS_MAX_ITERATIONS = 5
+DEFAULT_TOOLS_TIMEOUT_SECONDS = 10.0
+DEFAULT_TOOLS_MAX_OUTPUT_CHARS = 4000
+DEFAULT_COLLECTION_TOP_K = 3
+DEFAULT_COLLECTION_MAX_TOKENS = 1024
+DEFAULT_MIN_VECTOR_SIMILARITY = 0.55
+DEFAULT_EXACT_LEXICAL_TRGM_THRESHOLD = 0.80
+DEFAULT_MIN_RERANKER_SCORE = 0.05
+DEFAULT_MAX_CONTEXT_CHARS = 4500
+DEFAULT_MAX_HISTORY_MESSAGE_CHARS = 600
+DEFAULT_LLM_API_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_GROQ_REASONING_EFFORT = "low"
+DEFAULT_GROQ_RATE_LIMIT_MAX_RETRIES = 2
+DEFAULT_GROQ_RATE_LIMIT_MAX_WAIT_SECONDS = 12.0
+DEFAULT_QUERY_REWRITER_TEMPERATURE = 0.0
+DEFAULT_QUERY_REWRITER_MAX_TOKENS = 192
+DEFAULT_QUERY_REWRITER_TIMEOUT_SECONDS = 5.0
+DEFAULT_QUERY_REWRITER_HISTORY_MESSAGES = 6
+DEFAULT_QUERY_REWRITER_REASONING_EFFORT = "none"
+MAX_REWRITTEN_QUERY_CHARS = 500
 
 
 class Settings(BaseSettings):
@@ -56,11 +70,8 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=15, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=100)
 
-    # Redis & Cache
+    # Redis (ARQ Queue & Job Progress)
     redis_url: str = Field(default="redis://localhost:6380/0")
-    cache_enabled: bool = Field(default=True)
-    cache_embedding_ttl_seconds: int = Field(default=604800, ge=60)
-    cache_answer_ttl_seconds: int = Field(default=3600, ge=60)
 
     # Local Disk Storage
     storage_dir: str = Field(default="./storage")
@@ -77,13 +88,68 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="bge-m3:latest")
     embedding_dimension: int = Field(default=DEFAULT_EMBEDDING_DIMENSION)
 
-    # Groq LLM
+    # Main Answer LLM (OpenAI-compatible; falls back to legacy GROQ_* values)
+    llm_api_base_url: str = Field(default="")
+    llm_api_key: str = Field(default="")
+    llm_model: str = Field(default="")
+    llm_available_models: str = Field(default="")
+    llm_reasoning_effort: str = Field(default="")
+    llm_rate_limit_max_retries: int | None = Field(default=None, ge=0, le=5)
+    llm_rate_limit_max_wait_seconds: float | None = Field(default=None, ge=0.0, le=60.0)
+
+    # Legacy Groq LLM settings (retained as automatic fallbacks for LLM_*)
     groq_api_key: str = Field(default="")
     groq_model: str = Field(default="openai/gpt-oss-120b")
     groq_available_models: str = Field(
         default="openai/gpt-oss-120b,openai/gpt-oss-20b"
     )
-    groq_api_base_url: str = Field(default="https://api.groq.com/openai/v1")
+    groq_api_base_url: str = Field(default=DEFAULT_LLM_API_BASE_URL)
+    groq_reasoning_effort: str = Field(default=DEFAULT_GROQ_REASONING_EFFORT)
+    groq_rate_limit_max_retries: int = Field(
+        default=DEFAULT_GROQ_RATE_LIMIT_MAX_RETRIES, ge=0, le=5
+    )
+    groq_rate_limit_max_wait_seconds: float = Field(
+        default=DEFAULT_GROQ_RATE_LIMIT_MAX_WAIT_SECONDS, ge=0.0, le=60.0
+    )
+
+    # Dedicated Query Rewriter LLM (disabled | openai_compatible | ollama)
+    query_rewriter_provider: str = Field(default="disabled")
+    query_rewriter_api_base_url: str = Field(default="")
+    query_rewriter_api_key: str = Field(default="")
+    query_rewriter_model: str = Field(default="")
+    query_rewriter_temperature: float = Field(
+        default=DEFAULT_QUERY_REWRITER_TEMPERATURE, ge=0.0, le=1.0
+    )
+    query_rewriter_max_tokens: int = Field(
+        default=DEFAULT_QUERY_REWRITER_MAX_TOKENS, ge=32, le=1024
+    )
+    query_rewriter_timeout_seconds: float = Field(
+        default=DEFAULT_QUERY_REWRITER_TIMEOUT_SECONDS, ge=0.5, le=30.0
+    )
+    query_rewriter_history_messages: int = Field(
+        default=DEFAULT_QUERY_REWRITER_HISTORY_MESSAGES, ge=0, le=20
+    )
+    query_rewriter_reasoning_effort: str = Field(
+        default=DEFAULT_QUERY_REWRITER_REASONING_EFFORT
+    )
+    query_rewriter_fail_open: bool = Field(default=True)
+
+    # Retrieval Relevance Thresholds & Token Budget Guardrails
+    retrieval_min_vector_similarity: float = Field(
+        default=DEFAULT_MIN_VECTOR_SIMILARITY, ge=0.0, le=1.0
+    )
+    retrieval_exact_lexical_trgm_threshold: float = Field(
+        default=DEFAULT_EXACT_LEXICAL_TRGM_THRESHOLD, ge=0.0, le=1.0
+    )
+    retrieval_min_reranker_score: float = Field(
+        default=DEFAULT_MIN_RERANKER_SCORE, ge=0.0, le=1.0
+    )
+    llm_max_context_chars: int = Field(
+        default=DEFAULT_MAX_CONTEXT_CHARS, ge=500, le=32000
+    )
+    llm_max_history_message_chars: int = Field(
+        default=DEFAULT_MAX_HISTORY_MESSAGE_CHARS, ge=100, le=8000
+    )
 
     # Optional Reranker
     reranker_provider: str = Field(default="disabled")
@@ -102,6 +168,18 @@ class Settings(BaseSettings):
     )
     prompt_guard_block_controversial: bool = Field(default=False)
     prompt_guard_fail_open: bool = Field(default=True)
+
+    # Optional Custom Tool Calling (Python Read-only Tools)
+    tools_enabled: bool = Field(default=True)
+    tools_max_iterations: int = Field(
+        default=DEFAULT_TOOLS_MAX_ITERATIONS, ge=1, le=10
+    )
+    tools_timeout_seconds: float = Field(
+        default=DEFAULT_TOOLS_TIMEOUT_SECONDS, ge=0.5, le=60.0
+    )
+    tools_max_output_chars: int = Field(
+        default=DEFAULT_TOOLS_MAX_OUTPUT_CHARS, ge=256, le=32000
+    )
 
     # CORS
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
@@ -122,13 +200,98 @@ class Settings(BaseSettings):
             raise ValueError("PROMPT_GUARD_PROVIDER must be one of: disabled, ollama")
         return normalized
 
+    @field_validator("groq_reasoning_effort")
+    @classmethod
+    def validate_groq_reasoning_effort(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"low", "medium", "high", "none"}:
+            raise ValueError("GROQ_REASONING_EFFORT must be one of: low, medium, high, none")
+        return normalized
+
+    @field_validator("llm_reasoning_effort")
+    @classmethod
+    def validate_llm_reasoning_effort(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"", "low", "medium", "high", "none"}:
+            raise ValueError("LLM_REASONING_EFFORT must be one of: low, medium, high, none")
+        return normalized
+
+    @field_validator("query_rewriter_provider")
+    @classmethod
+    def validate_query_rewriter_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"disabled", "openai_compatible", "ollama"}:
+            raise ValueError(
+                "QUERY_REWRITER_PROVIDER must be one of: disabled, openai_compatible, ollama"
+            )
+        return normalized
+
+    @field_validator("query_rewriter_reasoning_effort")
+    @classmethod
+    def validate_query_rewriter_reasoning_effort(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"low", "medium", "high", "none"}:
+            raise ValueError(
+                "QUERY_REWRITER_REASONING_EFFORT must be one of: low, medium, high, none"
+            )
+        return normalized
+
+    @property
+    def effective_llm_api_base_url(self) -> str:
+        """Return Main Answer LLM base URL preferring LLM_* over legacy GROQ_*."""
+        return (
+            self.llm_api_base_url.strip()
+            or self.groq_api_base_url.strip()
+            or DEFAULT_LLM_API_BASE_URL
+        )
+
+    @property
+    def effective_llm_api_key(self) -> str:
+        """Return Main Answer LLM API key preferring LLM_* over legacy GROQ_*."""
+        return self.llm_api_key.strip() or self.groq_api_key.strip()
+
+    @property
+    def effective_llm_model(self) -> str:
+        """Return Main Answer LLM default model preferring LLM_* over legacy GROQ_*."""
+        return self.llm_model.strip() or self.groq_model.strip()
+
+    @property
+    def effective_llm_available_models_list(self) -> list[str]:
+        """Return ordered unique list of Main Answer LLM models preferring LLM_*."""
+        raw_models = self.llm_available_models.strip() or self.groq_available_models
+        items: list[str] = []
+        for model_name in raw_models.split(","):
+            cleaned = model_name.strip()
+            if cleaned and cleaned not in items:
+                items.append(cleaned)
+        default_model = self.effective_llm_model
+        if default_model and default_model not in items:
+            items.insert(0, default_model)
+        return items
+
+    @property
+    def effective_llm_reasoning_effort(self) -> str:
+        """Return Main Answer LLM reasoning effort preferring LLM_* over legacy GROQ_*."""
+        return (self.llm_reasoning_effort or self.groq_reasoning_effort).strip().lower()
+
+    @property
+    def effective_llm_rate_limit_max_retries(self) -> int:
+        """Return Main Answer LLM 429 retry cap preferring LLM_* over legacy GROQ_*."""
+        if self.llm_rate_limit_max_retries is not None:
+            return self.llm_rate_limit_max_retries
+        return self.groq_rate_limit_max_retries
+
+    @property
+    def effective_llm_rate_limit_max_wait_seconds(self) -> float:
+        """Return Main Answer LLM 429 max wait preferring LLM_* over legacy GROQ_*."""
+        if self.llm_rate_limit_max_wait_seconds is not None:
+            return self.llm_rate_limit_max_wait_seconds
+        return self.groq_rate_limit_max_wait_seconds
+
     @property
     def groq_available_models_list(self) -> list[str]:
-        """Return ordered unique list of Groq models configured in .env."""
-        items = [m.strip() for m in self.groq_available_models.split(",") if m.strip()]
-        if self.groq_model and self.groq_model not in items:
-            items.insert(0, self.groq_model)
-        return items
+        """Backward-compatible alias for effective_llm_available_models_list."""
+        return self.effective_llm_available_models_list
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -11,7 +11,7 @@ from app.core.config import (
     DEFAULT_PARENT_CHUNK_SIZE,
 )
 from app.core.exceptions import NotFoundError
-from app.core.redis import CacheService
+from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
 from app.models import ChildChunk, Collection, Document, DocumentPage, ParentChunk
 from app.providers.base import EmbeddingProvider, OCRPageResult, OCRProvider
@@ -24,12 +24,12 @@ class IngestionService:
     def __init__(
         self,
         storage: LocalStorageService,
-        cache: CacheService,
+        progress_store: JobProgressStore,
         ocr_provider: OCRProvider,
         embedding_provider: EmbeddingProvider,
     ) -> None:
         self.storage = storage
-        self.cache = cache
+        self.progress_store = progress_store
         self.ocr_provider = ocr_provider
         self.embedding_provider = embedding_provider
 
@@ -47,7 +47,7 @@ class IngestionService:
     ) -> None:
         if not job_id:
             return
-        await self.cache.set_job_progress(
+        await self.progress_store.set_job_progress(
             job_id,
             {
                 "status": status,
@@ -223,7 +223,6 @@ class IngestionService:
             doc.status = "ready"
             doc.error_message = None
             await session.commit()
-            await self.cache.bump_collection_version(doc.collection_id)
 
             await self._report_progress(
                 job_id,
@@ -286,7 +285,6 @@ class IngestionService:
             doc.status = "ready"
             doc.error_message = None
             await session.commit()
-            await self.cache.bump_collection_version(doc.collection_id)
             await self._report_progress(
                 job_id,
                 "ready",

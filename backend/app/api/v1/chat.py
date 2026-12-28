@@ -18,6 +18,7 @@ from app.schemas.chat import (
     ChatSessionResponse,
     ChatStreamRequest,
     CitationItem,
+    ToolCallTraceItem,
 )
 from app.services.chat import ChatService
 
@@ -37,6 +38,9 @@ def _to_session_response(item: ChatSession) -> ChatSessionResponse:
 
 def _to_message_response(msg: ChatMessage) -> ChatMessageResponse:
     citations = [CitationItem.model_validate(c) for c in (msg.citations_json or [])]
+    tool_calls = [
+        ToolCallTraceItem.model_validate(t) for t in (getattr(msg, "tool_calls_json", None) or [])
+    ]
     return ChatMessageResponse(
         id=msg.id,
         session_id=msg.session_id,
@@ -44,8 +48,8 @@ def _to_message_response(msg: ChatMessage) -> ChatMessageResponse:
         content=msg.content,
         rewritten_query=msg.rewritten_query,
         citations=citations,
+        tool_calls=tool_calls,
         latency_ms=msg.latency_ms,
-        cache_hit=msg.cache_hit,
         token_usage=msg.token_usage_json,
         created_at=msg.created_at,
     )
@@ -87,7 +91,7 @@ async def create_session(
     default_model = (
         payload.model
         or (col.settings_json or {}).get("groq_model")
-        or settings.groq_model
+        or settings.effective_llm_model
     )
     chat_session = ChatSession(
         collection_id=collection_id,

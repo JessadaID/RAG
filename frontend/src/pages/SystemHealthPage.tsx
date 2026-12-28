@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
-import { RefreshIcon, TrashIcon } from '../components/Icons';
-import { useModal } from '../context/modalContext';
-import type { CacheStats, ComponentHealth, SystemHealth } from '../types';
-
-const MAX_PERCENT = 100;
+import { RefreshIcon } from '../components/Icons';
+import type { ComponentHealth, SystemHealth } from '../types';
 
 interface StatusMeta {
   label: string;
@@ -49,9 +46,11 @@ const OverallStatusBanner: React.FC<{ health: SystemHealth }> = ({ health }) => 
     health.ollama,
     health.groq,
   ];
-  const optionalComponents = [health.reranker, health.prompt_guard].filter(
-    (c) => c && c.status !== 'disabled'
-  );
+  const optionalComponents = [
+    health.reranker,
+    health.prompt_guard,
+    health.query_rewriter,
+  ].filter((c) => c && c.status !== 'disabled');
   const components = [...coreComponents, ...optionalComponents];
   const healthyCount = components.filter((c) => c.status === 'healthy').length;
   const totalCount = components.length;
@@ -114,92 +113,10 @@ const HealthCard: React.FC<{ title: string; component: ComponentHealth }> = ({
   );
 };
 
-const RedisCacheCard: React.FC<{
-  cacheStats: CacheStats;
-  clearing: boolean;
-  onClearCache: () => void;
-}> = ({ cacheStats, clearing, onClearCache }) => {
-  const hitRateClamped = Math.min(
-    MAX_PERCENT,
-    Math.max(0, cacheStats.hit_rate_percent)
-  );
-
-  return (
-    <div className="aurora-glass-card rounded-[24px] p-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-sm font-semibold text-slate-100">
-            Redis Multi-Layer Cache
-          </span>
-          <span
-            className={`px-2.5 py-0.5 text-[11px] font-medium rounded-full border ${cacheStats.enabled
-                ? STATUS_META.healthy.badgeClass
-                : 'bg-white/[0.06] border-white/[0.10] text-slate-300'
-              }`}
-          >
-            {cacheStats.enabled ? 'CACHE_ENABLED=true' : 'CACHE_ENABLED=false'}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClearCache}
-          disabled={clearing}
-          className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-red-500/20 border border-white/[0.10] hover:border-red-500/35 disabled:opacity-50 text-slate-100 hover:text-red-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <TrashIcon className="w-3.5 h-3.5" />
-          <span>{clearing ? 'กำลังล้างแคช...' : 'ล้างแคช RAG'}</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="aurora-glass-panel rounded-2xl p-3.5 space-y-1">
-          <div className="text-[11px] text-slate-400">Cache Hits</div>
-          <div className="text-lg font-semibold text-slate-100 tabular-nums">
-            {cacheStats.hits.toLocaleString()}
-          </div>
-        </div>
-
-        <div className="aurora-glass-panel rounded-2xl p-3.5 space-y-1">
-          <div className="text-[11px] text-slate-400">Cache Misses</div>
-          <div className="text-lg font-semibold text-slate-100 tabular-nums">
-            {cacheStats.misses.toLocaleString()}
-          </div>
-        </div>
-
-        <div className="aurora-glass-panel rounded-2xl p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-slate-400">อัตรา Hit Rate</span>
-            <span className="text-xs font-semibold text-emerald-300 tabular-nums">
-              {cacheStats.hit_rate_percent}%
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-300"
-              style={{ width: `${hitRateClamped}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="aurora-glass-panel rounded-2xl p-3.5 space-y-1">
-          <div className="text-[11px] text-slate-400">หน่วยความจำ Redis</div>
-          <div className="text-lg font-semibold text-slate-100 tabular-nums">
-            {cacheStats.memory_used_human}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 export const SystemHealthPage: React.FC = () => {
-  const modal = useModal();
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadHealth = useCallback(async () => {
@@ -233,36 +150,13 @@ export const SystemHealthPage: React.FC = () => {
     };
   }, []);
 
-  const handleClearCache = async () => {
-    const confirmed = await modal.confirm({
-      title: 'ล้างแคช RAG',
-      description: 'ต้องการล้างแคช Embedding และคำตอบใน Redis ทั้งหมดใช่หรือไม่?',
-      confirmLabel: 'ล้างแคช',
-      cancelLabel: 'ยกเลิก',
-    });
-    if (!confirmed) return;
-
-    setClearing(true);
-    setNotice(null);
-    try {
-      const res = await api.clearCache();
-      setNotice(`ล้างแคชใน Redis เรียบร้อยแล้ว (${res.cleared_keys} คีย์)`);
-      await loadHealth();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setClearing(false);
-    }
-  };
-
   return (
     <AuroraPageShell maxWidthClass="max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100 drop-shadow-[0_2px_16px_rgba(16,185,129,0.14)]">
-            สถานะระบบและ Redis Cache
+            สถานะระบบ
           </h1>
-
         </div>
         <button
           type="button"
@@ -280,11 +174,6 @@ export const SystemHealthPage: React.FC = () => {
           {error}
         </div>
       )}
-      {notice && (
-        <div className="px-4 py-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 text-xs text-emerald-200">
-          {notice}
-        </div>
-      )}
 
       {initialLoading && !health && (
         <div className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
@@ -298,20 +187,15 @@ export const SystemHealthPage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <HealthCard title="PostgreSQL (pgvector)" component={health.postgres} />
-            <HealthCard title="Redis" component={health.redis} />
+            <HealthCard title="Redis (ARQ Queue)" component={health.redis} />
             <HealthCard title="ARQ Worker" component={health.arq_worker} />
             <HealthCard title="OpenThai 2.1 OCR" component={health.ocr_server} />
             <HealthCard title="Ollama (BAAI/bge-m3)" component={health.ollama} />
-            <HealthCard title="Groq LLM API" component={health.groq} />
+            <HealthCard title="Main Answer LLM API" component={health.groq} />
+            <HealthCard title="Query Rewriter LLM" component={health.query_rewriter} />
             <HealthCard title="Reranker (bge-reranker-v2-m3)" component={health.reranker} />
             <HealthCard title="Prompt Guard (Qwen3Guard)" component={health.prompt_guard} />
           </div>
-
-          <RedisCacheCard
-            cacheStats={health.cache_stats}
-            clearing={clearing}
-            onClearCache={handleClearCache}
-          />
         </>
       )}
     </AuroraPageShell>

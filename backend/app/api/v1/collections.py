@@ -7,10 +7,9 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_cache, get_db, get_storage
+from app.api.deps import get_db, get_storage
 from app.core.config import DEFAULT_TENANT_ID
 from app.core.exceptions import ConflictError, NotFoundError
-from app.core.redis import CacheService
 from app.core.storage import LocalStorageService
 from app.models import Collection, Document
 from app.schemas.collection import (
@@ -101,7 +100,6 @@ async def update_collection(
     collection_id: UUID,
     payload: CollectionUpdate,
     session: AsyncSession = Depends(get_db),
-    cache: CacheService = Depends(get_cache),
 ) -> CollectionResponse:
     """Update collection metadata or RAG settings."""
     col = await session.get(Collection, collection_id)
@@ -117,7 +115,6 @@ async def update_collection(
 
     await session.commit()
     await session.refresh(col)
-    await cache.bump_collection_version(collection_id)
     doc_count = await session.scalar(
         select(func.count(Document.id)).where(Document.collection_id == collection_id)
     )
@@ -129,7 +126,6 @@ async def delete_collection(
     collection_id: UUID,
     session: AsyncSession = Depends(get_db),
     storage: LocalStorageService = Depends(get_storage),
-    cache: CacheService = Depends(get_cache),
 ) -> None:
     """Delete a collection, cascading all DB rows and Local Disk files."""
     col = await session.get(Collection, collection_id)
@@ -141,4 +137,3 @@ async def delete_collection(
     await session.delete(col)
     await session.commit()
     storage.delete_collection_dir(collection_id)
-    await cache.bump_collection_version(collection_id)

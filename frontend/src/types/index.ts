@@ -6,7 +6,8 @@ export interface CollectionSettings {
   dense_weight: number;
   lexical_weight: number;
   use_reranker: boolean;
-  use_cache: boolean;
+  use_tools: boolean;
+  enabled_tools: string[] | null;
   parent_chunk_size: number;
   child_chunk_size: number;
   child_overlap: number;
@@ -81,6 +82,22 @@ export interface ChatSession {
   updated_at: string;
 }
 
+export interface ToolMetadata {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface ToolCallTraceItem {
+  tool_call_id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  status: 'running' | 'success' | 'error' | 'timeout' | string;
+  output: string;
+  error: string | null;
+  duration_ms: number | null;
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
@@ -88,8 +105,8 @@ export interface ChatMessage {
   content: string;
   rewritten_query: string | null;
   citations: CitationItem[];
+  tool_calls?: ToolCallTraceItem[];
   latency_ms: number | null;
-  cache_hit: boolean;
   token_usage: Record<string, unknown> | null;
   created_at: string;
 }
@@ -101,28 +118,27 @@ export interface ChatSessionDetail extends ChatSession {
 export interface ModelSettings {
   groq_default_model: string;
   groq_available_models: string[];
+  llm_api_base_url: string;
   embedding_model: string;
   embedding_dimension: number;
   ocr_model: string;
   ocr_api_base_url: string;
-  cache_enabled: boolean;
   reranker_provider: string;
   reranker_model: string;
   prompt_guard_provider: string;
   prompt_guard_model: string;
+  query_rewriter_provider: string;
+  query_rewriter_model: string;
+  query_rewriter_api_base_url: string;
+  tools_enabled: boolean;
+  tools_max_iterations: number;
+  tools_timeout_seconds: number;
+  available_tools: ToolMetadata[];
 }
 
 export interface ComponentHealth {
   status: 'healthy' | 'degraded' | 'unhealthy' | 'disabled' | string;
   details: Record<string, unknown>;
-}
-
-export interface CacheStats {
-  enabled: boolean;
-  hits: number;
-  misses: number;
-  hit_rate_percent: number;
-  memory_used_human: string;
 }
 
 export interface SystemHealth {
@@ -135,5 +151,5 @@ export interface SystemHealth {
   groq: ComponentHealth;
   reranker: ComponentHealth;
   prompt_guard: ComponentHealth;
-  cache_stats: CacheStats;
+  query_rewriter: ComponentHealth;
 }

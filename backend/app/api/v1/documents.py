@@ -10,10 +10,10 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_arq_pool, get_cache, get_db, get_storage
+from app.api.deps import get_app_settings, get_arq_pool, get_db, get_progress_store, get_storage
 from app.core.config import MAX_UPLOAD_SIZE_BYTES, Settings
 from app.core.exceptions import NotFoundError, ValidationError
-from app.core.redis import CacheService
+from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
 from app.models import Collection, Document, DocumentPage
 from app.schemas.document import (
@@ -72,7 +72,7 @@ async def upload_document(
     session: AsyncSession = Depends(get_db),
     storage: LocalStorageService = Depends(get_storage),
     arq_pool: ArqRedis = Depends(get_arq_pool),
-    cache: CacheService = Depends(get_cache),
+    progress_store: JobProgressStore = Depends(get_progress_store),
     settings: Settings = Depends(get_app_settings),
 ) -> DocumentUploadResponse:
     """Validate and store PDF on Local Disk, then enqueue ARQ OpenThai 2.1 OCR job."""
@@ -126,7 +126,7 @@ async def upload_document(
     doc.arq_job_id = job_id
     await session.commit()
 
-    await cache.set_job_progress(
+    await progress_store.set_job_progress(
         job_id,
         {
             "status": "queued",
@@ -151,7 +151,7 @@ async def upload_document(
 async def get_document_progress(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
-    cache: CacheService = Depends(get_cache),
+    progress_store: JobProgressStore = Depends(get_progress_store),
     arq_pool: ArqRedis = Depends(get_arq_pool),
 ) -> DocumentProgressResponse:
     """Return granular OCR/chunking/embedding progress for a document."""
@@ -179,7 +179,7 @@ async def get_document_progress(
             error_message=doc.error_message,
         )
 
-    progress = await cache.get_job_progress(doc.arq_job_id) if doc.arq_job_id else None
+    progress = await progress_store.get_job_progress(doc.arq_job_id) if doc.arq_job_id else None
     if progress is not None:
         return DocumentProgressResponse(
             document_id=doc.id,
@@ -264,7 +264,7 @@ async def reindex_document(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
     arq_pool: ArqRedis = Depends(get_arq_pool),
-    cache: CacheService = Depends(get_cache),
+    progress_store: JobProgressStore = Depends(get_progress_store),
     settings: Settings = Depends(get_app_settings),
 ) -> DocumentUploadResponse:
     """Enqueue zero-OCR re-chunking & re-embedding from saved DocumentPages."""
@@ -279,7 +279,7 @@ async def reindex_document(
     doc.arq_job_id = job_id
     await session.commit()
 
-    await cache.set_job_progress(
+    await progress_store.set_job_progress(
         job_id,
         {
             "status": "queued",
@@ -304,9 +304,8 @@ async def delete_document(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
     storage: LocalStorageService = Depends(get_storage),
-    cache: CacheService = Depends(get_cache),
 ) -> None:
-    """Delete document, its PostgreSQL chunks/pages, Local Disk files, and bump cache version."""
+    """Delete document, its PostgreSQL chunks/pages, and Local Disk files."""
     doc = await session.get(Document, document_id)
     if doc is None:
         raise NotFoundError(f"Document {document_id} not found.")
@@ -315,4 +314,3 @@ async def delete_document(
     await session.delete(doc)
     await session.commit()
     storage.delete_document_dir(collection_id, document_id)
-    await cache.bump_collection_version(collection_id)

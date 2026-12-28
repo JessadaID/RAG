@@ -11,12 +11,13 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import (
     get_app_settings,
     get_arq_pool,
-    get_cache,
     get_db,
     get_embedding_provider,
     get_llm_provider,
     get_ocr_provider,
+    get_progress_store,
     get_prompt_guard_provider,
+    get_query_rewriter_provider,
     get_redis,
     get_reranker_provider,
     get_storage,
@@ -24,7 +25,7 @@ from app.api.deps import (
 from app.api.v1.router import api_router
 from app.core.config import Settings
 from app.core.exceptions import register_exception_handlers
-from app.core.redis import CacheService
+from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
 from tests.conftest import FakeRedis
 
@@ -46,7 +47,7 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(api_router)
-    cache = CacheService(redis, enabled=settings.cache_enabled)  # type: ignore[arg-type]
+    progress_store = JobProgressStore(redis)  # type: ignore[arg-type]
 
     async def override_db() -> AsyncIterator[_DummySession]:
         col = SimpleNamespace(
@@ -77,7 +78,7 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
     app.dependency_overrides[get_app_settings] = lambda: settings
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_redis] = lambda: redis
-    app.dependency_overrides[get_cache] = lambda: cache
+    app.dependency_overrides[get_progress_store] = lambda: progress_store
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_arq_pool] = lambda: _MockArq()
     app.dependency_overrides[get_ocr_provider] = lambda: _MockProvider()
@@ -85,6 +86,7 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
     app.dependency_overrides[get_llm_provider] = lambda: _MockProvider()
     app.dependency_overrides[get_reranker_provider] = lambda: _MockDisabledProvider()
     app.dependency_overrides[get_prompt_guard_provider] = lambda: _MockDisabledProvider()
+    app.dependency_overrides[get_query_rewriter_provider] = lambda: _MockDisabledProvider()
     return app
 
 
@@ -92,7 +94,10 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
     settings = Settings(
         groq_model="llama-3.3-70b-versatile",
         groq_available_models="llama-3.3-70b-versatile,qwen/qwen3-32b",
-        cache_enabled=False,
+        llm_api_base_url="http://localhost:8080/v1",
+        query_rewriter_provider="openai_compatible",
+        query_rewriter_api_base_url="http://localhost:9000/v1",
+        query_rewriter_model="qwen3-rewriter",
         prompt_guard_provider="disabled",
     )
     app = _build_test_app(settings, LocalStorageService(tmp_path), FakeRedis())
@@ -102,11 +107,18 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         assert res_models.status_code == 200
         body = res_models.json()
         assert body["groq_default_model"] == "llama-3.3-70b-versatile"
-        assert body["cache_enabled"] is False
-        assert "groq_rewrite_model" not in body
+        assert body["llm_api_base_url"] == "http://localhost:8080/v1"
+        assert "cache_enabled" not in body
+        assert body["query_rewriter_provider"] == "openai_compatible"
+        assert body["query_rewriter_model"] == "qwen3-rewriter"
+        assert body["query_rewriter_api_base_url"] == "http://localhost:9000/v1"
         assert body["reranker_model"] == "BAAI/bge-reranker-v2-m3"
         assert body["prompt_guard_provider"] == "disabled"
         assert body["prompt_guard_model"] == "sileader/qwen3guard:0.6b"
+        assert body["tools_enabled"] is True
+        assert body["tools_max_iterations"] == 5
+        assert body["tools_timeout_seconds"] == 10.0
+        assert any(t["name"] == "get_current_datetime" for t in body["available_tools"])
         assert "qwen/qwen3-32b" in body["groq_available_models"]
 
         res_health = await client.get("/api/v1/health")
@@ -114,9 +126,15 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         health = res_health.json()
         assert health["status"] == "healthy"
         assert health["postgres"]["status"] == "healthy"
-        assert health["redis"]["details"]["cache_enabled"] is False
+        assert health["redis"]["details"]["role"] == "arq_queue_and_progress"
+        assert "cache_enabled" not in health["redis"]["details"]
+        assert "cache_stats" not in health
         assert health["reranker"]["status"] == "disabled"
         assert health["prompt_guard"]["status"] == "disabled"
+        assert health["query_rewriter"]["status"] == "disabled"
+
+        res_clear = await client.post("/api/v1/health/cache/clear")
+        assert res_clear.status_code == 404
 
 
 async def test_upload_rejects_non_pdf_file(tmp_path) -> None:
