@@ -66,9 +66,6 @@ class ChatMessage(Base):
     citations_json: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, default=list
     )
-    tool_calls_json: Mapped[list[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=False, default=list
-    )
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     token_usage_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

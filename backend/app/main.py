@@ -16,7 +16,6 @@ from app.core.database import create_engine_and_sessionmaker
 from app.core.exceptions import register_exception_handlers
 from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
-from app.tools import create_default_registry
 
 
 @asynccontextmanager
@@ -38,7 +37,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.http_client = http_client
     app.state.storage = storage
     app.state.progress_store = progress_store
-    app.state.tool_registry = create_default_registry()
 
     try:
         yield

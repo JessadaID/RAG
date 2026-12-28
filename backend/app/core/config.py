@@ -32,9 +32,16 @@ OCR_MAX_RETRIES = 3
 DEFAULT_RERANKER_TIMEOUT_SECONDS = 5.0
 DEFAULT_PROMPT_GUARD_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROMPT_GUARD_MAX_TOKENS = 64
-DEFAULT_TOOLS_MAX_ITERATIONS = 5
-DEFAULT_TOOLS_TIMEOUT_SECONDS = 10.0
-DEFAULT_TOOLS_MAX_OUTPUT_CHARS = 4000
+DEFAULT_CONTEXTUALIZER_TEMPERATURE = 0.0
+DEFAULT_CONTEXTUALIZER_MAX_TOKENS = 120
+DEFAULT_CONTEXTUALIZER_TIMEOUT_SECONDS = 15.0
+DEFAULT_CONTEXTUALIZER_CONCURRENCY = 4
+DEFAULT_CONTEXTUALIZER_RATE_LIMIT_MAX_RETRIES = 2
+DEFAULT_CONTEXTUALIZER_RATE_LIMIT_MAX_WAIT_SECONDS = 12.0
+DEFAULT_CONTEXTUALIZER_REASONING_EFFORT = "none"
+DEFAULT_CONTEXTUALIZER_DOC_OVERVIEW_CHARS = 1500
+DEFAULT_CONTEXTUALIZER_PARENT_CHARS = 2400
+MAX_CONTEXTUAL_SUMMARY_CHARS = 450
 DEFAULT_COLLECTION_TOP_K = 3
 DEFAULT_COLLECTION_MAX_TOKENS = 1024
 DEFAULT_MIN_VECTOR_SIMILARITY = 0.55
@@ -160,26 +167,45 @@ class Settings(BaseSettings):
         default=DEFAULT_RERANKER_TIMEOUT_SECONDS, ge=0.5, le=60.0
     )
 
-    # Optional Prompt Guard (Qwen3Guard via Ollama)
+    # Optional Prompt Guard (disabled | openai_compatible | ollama) & No-Context Guardrail
     prompt_guard_provider: str = Field(default="disabled")
+    prompt_guard_api_base_url: str = Field(default="")
+    prompt_guard_api_key: str = Field(default="")
     prompt_guard_model: str = Field(default="sileader/qwen3guard:0.6b")
     prompt_guard_timeout_seconds: float = Field(
         default=DEFAULT_PROMPT_GUARD_TIMEOUT_SECONDS, ge=0.2, le=30.0
     )
     prompt_guard_block_controversial: bool = Field(default=False)
     prompt_guard_fail_open: bool = Field(default=True)
+    no_context_refusal_enabled: bool = Field(default=True)
 
-    # Optional Custom Tool Calling (Python Read-only Tools)
-    tools_enabled: bool = Field(default=True)
-    tools_max_iterations: int = Field(
-        default=DEFAULT_TOOLS_MAX_ITERATIONS, ge=1, le=10
+    # Optional Anthropic Contextual Retrieval LLM (disabled | openai_compatible | ollama)
+    contextualizer_provider: str = Field(default="disabled")
+    contextualizer_api_base_url: str = Field(default="")
+    contextualizer_api_key: str = Field(default="")
+    contextualizer_model: str = Field(default="")
+    contextualizer_temperature: float = Field(
+        default=DEFAULT_CONTEXTUALIZER_TEMPERATURE, ge=0.0, le=1.0
     )
-    tools_timeout_seconds: float = Field(
-        default=DEFAULT_TOOLS_TIMEOUT_SECONDS, ge=0.5, le=60.0
+    contextualizer_max_tokens: int = Field(
+        default=DEFAULT_CONTEXTUALIZER_MAX_TOKENS, ge=32, le=512
     )
-    tools_max_output_chars: int = Field(
-        default=DEFAULT_TOOLS_MAX_OUTPUT_CHARS, ge=256, le=32000
+    contextualizer_timeout_seconds: float = Field(
+        default=DEFAULT_CONTEXTUALIZER_TIMEOUT_SECONDS, ge=1.0, le=60.0
     )
+    contextualizer_concurrency: int = Field(
+        default=DEFAULT_CONTEXTUALIZER_CONCURRENCY, ge=1, le=16
+    )
+    contextualizer_rate_limit_max_retries: int = Field(
+        default=DEFAULT_CONTEXTUALIZER_RATE_LIMIT_MAX_RETRIES, ge=0, le=5
+    )
+    contextualizer_rate_limit_max_wait_seconds: float = Field(
+        default=DEFAULT_CONTEXTUALIZER_RATE_LIMIT_MAX_WAIT_SECONDS, ge=0.0, le=60.0
+    )
+    contextualizer_reasoning_effort: str = Field(
+        default=DEFAULT_CONTEXTUALIZER_REASONING_EFFORT
+    )
+    contextualizer_fail_open: bool = Field(default=True)
 
     # CORS
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
@@ -196,8 +222,30 @@ class Settings(BaseSettings):
     @classmethod
     def validate_prompt_guard_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"disabled", "ollama"}:
-            raise ValueError("PROMPT_GUARD_PROVIDER must be one of: disabled, ollama")
+        if normalized not in {"disabled", "openai_compatible", "ollama"}:
+            raise ValueError(
+                "PROMPT_GUARD_PROVIDER must be one of: disabled, openai_compatible, ollama"
+            )
+        return normalized
+
+    @field_validator("contextualizer_provider")
+    @classmethod
+    def validate_contextualizer_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"disabled", "openai_compatible", "ollama"}:
+            raise ValueError(
+                "CONTEXTUALIZER_PROVIDER must be one of: disabled, openai_compatible, ollama"
+            )
+        return normalized
+
+    @field_validator("contextualizer_reasoning_effort")
+    @classmethod
+    def validate_contextualizer_reasoning_effort(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"low", "medium", "high", "none"}:
+            raise ValueError(
+                "CONTEXTUALIZER_REASONING_EFFORT must be one of: low, medium, high, none"
+            )
         return normalized
 
     @field_validator("groq_reasoning_effort")

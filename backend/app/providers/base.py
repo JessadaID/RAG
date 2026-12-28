@@ -19,22 +19,12 @@ class OCRPageResult:
 
 
 @dataclass(slots=True)
-class LLMToolCall:
-    """Completed tool call request emitted by an LLM provider."""
-
-    id: str
-    name: str
-    arguments: str
-
-
-@dataclass(slots=True)
 class LLMStreamChunk:
-    """Single streaming token delta, tool call batch, or final usage summary."""
+    """Single streaming token delta or final usage summary."""
 
     delta: str = ""
     finish_reason: str | None = None
     usage: dict[str, Any] | None = None
-    tool_calls: list[LLMToolCall] | None = None
 
 
 @dataclass(slots=True)
@@ -71,6 +61,17 @@ class QueryRewriteResult:
 
     rewritten_query: str
     was_rewritten: bool
+    latency_ms: int = 0
+    fallback_used: bool = False
+    error: str | None = None
+
+
+@dataclass(slots=True)
+class ContextualizeResult:
+    """Outcome of generating situational context for a child chunk during ingestion."""
+
+    context_prefix: str
+    was_contextualized: bool
     latency_ms: int = 0
     fallback_used: bool = False
     error: str | None = None
@@ -120,8 +121,6 @@ class LLMProvider(Protocol):
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 2048,
-        tools: list[dict[str, Any]] | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream assistant response tokens."""
         ...
@@ -173,4 +172,25 @@ class QueryRewriterProvider(Protocol):
 
     async def health_check(self) -> dict[str, Any]:
         """Verify query rewriter endpoint availability."""
+        ...
+
+
+class ContextualizerProvider(Protocol):
+    """Contract for generating situational chunk context during ingestion/re-index."""
+
+    async def generate_chunk_context(
+        self,
+        *,
+        document_overview: str,
+        parent_content: str,
+        chunk_content: str,
+        filename: str,
+        page_number: int,
+        heading_path: str,
+    ) -> ContextualizeResult:
+        """Return a short situational prefix for a child chunk."""
+        ...
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify contextualizer endpoint availability."""
         ...

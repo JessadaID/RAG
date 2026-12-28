@@ -43,14 +43,6 @@ class ProviderError(RAGError):
         super().__init__(message, status.HTTP_502_BAD_GATEWAY)
 
 
-class ToolUseFailedError(ProviderError):
-    """Raised when upstream LLM returns Groq/OpenAI tool_use_failed (HTTP 400)."""
-
-    def __init__(self, message: str, failed_generation: str | None = None) -> None:
-        super().__init__(message)
-        self.failed_generation = failed_generation
-
-
 class RateLimitError(RAGError):
     """Raised when upstream API rate limit is exceeded."""
 

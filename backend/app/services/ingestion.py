@@ -1,5 +1,6 @@
 """Document ingestion and zero-OCR re-indexing pipeline."""
 
+import asyncio
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -8,14 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import (
     DEFAULT_CHILD_CHUNK_SIZE,
     DEFAULT_CHILD_OVERLAP,
+    DEFAULT_CONTEXTUALIZER_CONCURRENCY,
     DEFAULT_PARENT_CHUNK_SIZE,
 )
 from app.core.exceptions import NotFoundError
 from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
+from app.core.tokenizer import tokenize_for_search
 from app.models import ChildChunk, Collection, Document, DocumentPage, ParentChunk
-from app.providers.base import EmbeddingProvider, OCRPageResult, OCRProvider
-from app.services.chunking import StructureAwareChunker
+from app.providers.base import ContextualizerProvider, EmbeddingProvider, OCRPageResult, OCRProvider
+from app.providers.contextualizer import DisabledContextualizer, build_document_overview
+from app.services.chunking import ParentChunkDraft, StructureAwareChunker
 
 
 class IngestionService:
@@ -27,11 +31,15 @@ class IngestionService:
         progress_store: JobProgressStore,
         ocr_provider: OCRProvider,
         embedding_provider: EmbeddingProvider,
+        contextualizer: ContextualizerProvider | None = None,
+        contextualizer_concurrency: int = DEFAULT_CONTEXTUALIZER_CONCURRENCY,
     ) -> None:
         self.storage = storage
         self.progress_store = progress_store
         self.ocr_provider = ocr_provider
         self.embedding_provider = embedding_provider
+        self.contextualizer = contextualizer or DisabledContextualizer()
+        self.contextualizer_concurrency = max(1, contextualizer_concurrency)
 
     async def _report_progress(
         self,
@@ -68,6 +76,83 @@ class IngestionService:
             child_overlap=int(cfg.get("child_overlap", DEFAULT_CHILD_OVERLAP)),
         )
 
+    async def _enrich_chunks_with_context(
+        self,
+        document: Document,
+        pages: list[tuple[int, str]],
+        parent_drafts: list[ParentChunkDraft],
+        job_id: str | None,
+    ) -> dict[int, str]:
+        """Run concurrent Anthropic Contextual Retrieval enrichment for all child chunks."""
+        if isinstance(self.contextualizer, DisabledContextualizer):
+            return {}
+
+        work_items = [
+            (parent, child) for parent in parent_drafts for child in parent.children
+        ]
+        total = len(work_items)
+        if total == 0:
+            return {}
+
+        doc_overview = build_document_overview(document.filename, pages, parent_drafts)
+        semaphore = asyncio.Semaphore(self.contextualizer_concurrency)
+        completed = 0
+        summaries: dict[int, str] = {}
+
+        await self._report_progress(
+            job_id,
+            "processing",
+            "contextualizing",
+            current_page=len(pages),
+            total_pages=len(pages),
+            percent=83,
+            message=f"Contextualizing 0/{total} chunks",
+        )
+
+        async def process_one(parent: ParentChunkDraft, child: object) -> None:
+            nonlocal completed
+            async with semaphore:
+                res = await self.contextualizer.generate_chunk_context(
+                    document_overview=doc_overview,
+                    parent_content=parent.content,
+                    chunk_content=child.content,  # type: ignore[attr-defined]
+                    filename=document.filename,
+                    page_number=child.page_number,  # type: ignore[attr-defined]
+                    heading_path=child.heading_path,  # type: ignore[attr-defined]
+                )
+            if res.was_contextualized and res.context_prefix:
+                prefix_line = f"[บริบท: {res.context_prefix}]"
+                existing_ctx = str(child.contextual_content)  # type: ignore[attr-defined]
+                if "\n" in existing_ctx:
+                    header_line, body_rest = existing_ctx.split("\n", 1)
+                    child.contextual_content = (  # type: ignore[attr-defined]
+                        f"{header_line}\n{prefix_line}\n{body_rest}"
+                    )
+                else:
+                    child.contextual_content = (  # type: ignore[attr-defined]
+                        f"{prefix_line}\n{existing_ctx}"
+                    )
+                child.search_tokens = tokenize_for_search(  # type: ignore[attr-defined]
+                    f"{res.context_prefix} {child.content}"  # type: ignore[attr-defined]
+                )
+                summaries[int(child.chunk_index)] = res.context_prefix  # type: ignore[attr-defined]
+
+            completed += 1
+            if completed == total or completed % 5 == 0:
+                pct = 83 + int((completed / total) * 6)
+                await self._report_progress(
+                    job_id,
+                    "processing",
+                    "contextualizing",
+                    current_page=len(pages),
+                    total_pages=len(pages),
+                    percent=min(89, pct),
+                    message=f"Contextualizing {completed}/{total} chunks",
+                )
+
+        await asyncio.gather(*(process_one(p, c) for p, c in work_items))
+        return summaries
+
     async def _persist_chunks(
         self,
         session: AsyncSession,
@@ -93,6 +178,10 @@ class IngestionService:
 
         if not parent_drafts:
             return 0
+
+        context_summaries = await self._enrich_chunks_with_context(
+            document, pages, parent_drafts, job_id
+        )
 
         all_child_texts = [
             child.contextual_content for parent in parent_drafts for child in parent.children
@@ -129,6 +218,15 @@ class IngestionService:
                 vec = embeddings[embed_cursor]
                 embed_cursor += 1
                 total_children += 1
+                summary = context_summaries.get(c_draft.chunk_index)
+                meta: dict[str, object] = {
+                    "filename": document.filename,
+                    "has_tables": c_draft.has_tables,
+                    "has_math": c_draft.has_math,
+                    "contextualized": summary is not None,
+                }
+                if summary is not None:
+                    meta["context_summary"] = summary
                 session.add(
                     ChildChunk(
                         collection_id=document.collection_id,
@@ -141,11 +239,7 @@ class IngestionService:
                         contextual_content=c_draft.contextual_content,
                         search_tokens=c_draft.search_tokens,
                         embedding=vec,
-                        metadata_json={
-                            "filename": document.filename,
-                            "has_tables": c_draft.has_tables,
-                            "has_math": c_draft.has_math,
-                        },
+                        metadata_json=meta,
                     )
                 )
 

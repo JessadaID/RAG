@@ -3,14 +3,12 @@ import { ApiError, api, streamChatMessage } from '../api/client';
 import { ChatComposer } from '../components/ChatComposer';
 import { CitationDrawer } from '../components/CitationDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import { ToolCallTrace } from '../components/ToolCallTrace';
 import type {
   ChatMessage,
   ChatSession,
   ChatSessionDetail,
   CitationItem,
   Collection,
-  ToolCallTraceItem,
 } from '../types';
 
 interface ChatWorkspacePageProps {
@@ -187,7 +185,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       content: question,
       rewritten_query: null,
       citations: [],
-      tool_calls: [],
       latency_ms: null,
       token_usage: null,
       created_at: new Date().toISOString(),
@@ -201,7 +198,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
       content: '',
       rewritten_query: null,
       citations: [],
-      tool_calls: [],
       latency_ms: null,
       token_usage: null,
       created_at: new Date().toISOString(),
@@ -254,55 +250,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                   items: prev.items.map((m) =>
                     m.id === assistantTempId ? { ...m, citations: cits } : m
                   ),
-                }
-            );
-          },
-          onToolCall: (tc: ToolCallTraceItem) => {
-            const normalized: ToolCallTraceItem = {
-              ...tc,
-              status: 'running',
-              output: tc.output ?? '',
-              error: tc.error ?? null,
-              duration_ms: tc.duration_ms ?? null,
-            };
-            setMessageState((prev) =>
-              prev.sessionId !== targetSessionId
-                ? prev
-                : {
-                  ...prev,
-                  items: prev.items.map((m) => {
-                    if (m.id !== assistantTempId) return m;
-                    const existing = m.tool_calls ?? [];
-                    const idx = existing.findIndex(
-                      (item) => item.tool_call_id === normalized.tool_call_id
-                    );
-                    const nextCalls =
-                      idx >= 0
-                        ? existing.map((item, i) => (i === idx ? normalized : item))
-                        : [...existing, normalized];
-                    return { ...m, tool_calls: nextCalls };
-                  }),
-                }
-            );
-          },
-          onToolResult: (res: ToolCallTraceItem) => {
-            setMessageState((prev) =>
-              prev.sessionId !== targetSessionId
-                ? prev
-                : {
-                  ...prev,
-                  items: prev.items.map((m) => {
-                    if (m.id !== assistantTempId) return m;
-                    const existing = m.tool_calls ?? [];
-                    const idx = existing.findIndex(
-                      (item) => item.tool_call_id === res.tool_call_id
-                    );
-                    const nextCalls =
-                      idx >= 0
-                        ? existing.map((item, i) => (i === idx ? res : item))
-                        : [...existing, res];
-                    return { ...m, tool_calls: nextCalls };
-                  }),
                 }
             );
           },
@@ -488,24 +435,12 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                             {msg.content}
                           </div>
                         ) : (
-                          <>
-                            {msg.tool_calls && msg.tool_calls.length > 0 && (
-                              <ToolCallTrace toolCalls={msg.tool_calls} />
-                            )}
-                            <MarkdownRenderer
-                              content={
-                                msg.content ||
-                                (streaming
-                                  ? msg.tool_calls?.some((t) => t.status === 'running')
-                                    ? 'กำลังตรวจสอบข้อมูล...'
-                                    : 'Thinking...'
-                                  : '')
-                              }
-                              onCitationClick={(idx) =>
-                                openCitationFromMessage(msg.citations, idx)
-                              }
-                            />
-                          </>
+                          <MarkdownRenderer
+                            content={msg.content || (streaming ? 'Thinking...' : '')}
+                            onCitationClick={(idx) =>
+                              openCitationFromMessage(msg.citations, idx)
+                            }
+                          />
                         )}
 
                         {msg.role === 'assistant' && msg.citations.length > 0 && (

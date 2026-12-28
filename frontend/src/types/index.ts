@@ -6,8 +6,6 @@ export interface CollectionSettings {
   dense_weight: number;
   lexical_weight: number;
   use_reranker: boolean;
-  use_tools: boolean;
-  enabled_tools: string[] | null;
   parent_chunk_size: number;
   child_chunk_size: number;
   child_overlap: number;
@@ -82,22 +80,6 @@ export interface ChatSession {
   updated_at: string;
 }
 
-export interface ToolMetadata {
-  name: string;
-  description: string;
-  parameters: Record<string, unknown>;
-}
-
-export interface ToolCallTraceItem {
-  tool_call_id: string;
-  name: string;
-  arguments: Record<string, unknown>;
-  status: 'running' | 'success' | 'error' | 'timeout' | string;
-  output: string;
-  error: string | null;
-  duration_ms: number | null;
-}
-
 export interface ChatMessage {
   id: string;
   session_id: string;
@@ -105,7 +87,6 @@ export interface ChatMessage {
   content: string;
   rewritten_query: string | null;
   citations: CitationItem[];
-  tool_calls?: ToolCallTraceItem[];
   latency_ms: number | null;
   token_usage: Record<string, unknown> | null;
   created_at: string;
@@ -127,13 +108,14 @@ export interface ModelSettings {
   reranker_model: string;
   prompt_guard_provider: string;
   prompt_guard_model: string;
+  prompt_guard_api_base_url: string;
+  no_context_refusal_enabled: boolean;
   query_rewriter_provider: string;
   query_rewriter_model: string;
   query_rewriter_api_base_url: string;
-  tools_enabled: boolean;
-  tools_max_iterations: number;
-  tools_timeout_seconds: number;
-  available_tools: ToolMetadata[];
+  contextualizer_provider: string;
+  contextualizer_model: string;
+  contextualizer_api_base_url: string;
 }
 
 export interface ComponentHealth {
@@ -152,4 +134,5 @@ export interface SystemHealth {
   reranker: ComponentHealth;
   prompt_guard: ComponentHealth;
   query_rewriter: ComponentHealth;
+  contextualizer: ComponentHealth;
 }

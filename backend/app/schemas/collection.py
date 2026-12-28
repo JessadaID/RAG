@@ -24,8 +24,6 @@ class CollectionSettings(BaseModel):
     dense_weight: float = Field(default=0.6, ge=0.0, le=1.0)
     lexical_weight: float = Field(default=0.4, ge=0.0, le=1.0)
     use_reranker: bool = False
-    use_tools: bool = False
-    enabled_tools: list[str] | None = None
     parent_chunk_size: int = Field(default=DEFAULT_PARENT_CHUNK_SIZE, ge=400, le=6000)
     child_chunk_size: int = Field(default=DEFAULT_CHILD_CHUNK_SIZE, ge=150, le=2000)
     child_overlap: int = Field(default=DEFAULT_CHILD_OVERLAP, ge=0, le=400)

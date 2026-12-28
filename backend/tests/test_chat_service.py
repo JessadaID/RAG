@@ -1,4 +1,4 @@
-"""Tests for ChatService parallel Prompt Guard + Query Rewriter orchestration and SSE events."""
+"""Tests for ChatService guardrails, query rewriting, no-context refusal, and SSE events."""
 
 import json
 from collections.abc import AsyncIterator
@@ -6,16 +6,16 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
-from app.core.exceptions import ToolUseFailedError
 from app.models import ChatMessage, ChatSession, Collection
 from app.providers.base import (
     LLMStreamChunk,
-    LLMToolCall,
     PromptGuardResult,
     QueryRewriteResult,
 )
 from app.schemas.chat import ChatStreamRequest
 from app.services.chat import (
+    NO_CONTEXT_MESSAGE_EN,
+    NO_CONTEXT_MESSAGE_TH,
     PROMPT_GUARD_BLOCKED_MESSAGE_EN,
     PROMPT_GUARD_BLOCKED_MESSAGE_TH,
     ChatService,
@@ -23,7 +23,6 @@ from app.services.chat import (
     truncate_history_messages,
 )
 from app.services.retrieval import RetrievedParent
-from app.tools import create_default_registry
 
 
 class _FakeAsyncDBSession:
@@ -76,8 +75,9 @@ class _RecordingLLM:
 
 
 class _RecordingRetrieval:
-    def __init__(self, doc_id: UUID) -> None:
+    def __init__(self, doc_id: UUID, *, return_empty: bool = False) -> None:
         self.doc_id = doc_id
+        self.return_empty = return_empty
         self.calls: list[dict[str, object]] = []
 
     async def search(
@@ -89,6 +89,8 @@ class _RecordingRetrieval:
     ) -> list[RetrievedParent]:
         _ = (session, collection_id)
         self.calls.append({"query": query, **kwargs})
+        if self.return_empty:
+            return []
         return [
             RetrievedParent(
                 parent_id=uuid4(),
@@ -199,14 +201,13 @@ async def test_chat_service_rewrites_every_turn_and_keeps_raw_question_for_llm()
     turn1_events = dict(_parse_sse_frames(turn1_frames))
     assert "cache_hit" not in turn1_events["meta"]
     assert "cache_hit" not in turn1_events["done"]
+    assert "tool_calls_count" not in turn1_events["done"]
     assert turn1_events["meta"]["rewritten_query"] == "สิทธิและจำนวนวันลาป่วยของพนักงาน"
     assert turn1_events["meta"]["was_rewritten"] is True
     assert turn1_events["meta"]["rewrite_latency_ms"] == 42
     assert retrieval.calls[0]["query"] == "สิทธิและจำนวนวันลาป่วยของพนักงาน"
-    # Raw user question stays intact for the main Answer LLM
     assert llm.calls[0][-1] == {"role": "user", "content": "ลาป่วยได้กี่วันอะครับ"}
 
-    # Turn 2 passes conversation history to rewriter and searches with standalone query
     turn2_frames = [
         frame
         async for frame in service.stream_answer(
@@ -304,184 +305,64 @@ async def test_chat_service_blocks_unsafe_prompt_without_retrieval_or_llm() -> N
     assert len(llm.calls) == 0
 
 
-class _ToolLoopLLM:
-    def __init__(
-        self,
-        *,
-        always_request_tool: bool = False,
-        fail_first_tool_use: bool = False,
-    ) -> None:
-        self.always_request_tool = always_request_tool
-        self.fail_first_tool_use = fail_first_tool_use
-        self.calls: list[dict[str, object]] = []
-
-    async def stream_chat(
-        self,
-        messages: list[dict[str, object]],
-        model: str | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 2048,
-        tools: list[dict[str, object]] | None = None,
-        tool_choice: str | dict[str, object] | None = None,
-    ) -> AsyncIterator[LLMStreamChunk]:
-        _ = (model, temperature, max_tokens, tool_choice)
-        call_idx = len(self.calls)
-        self.calls.append({"messages": list(messages), "tools": tools})
-
-        if self.fail_first_tool_use and call_idx == 0:
-            raise ToolUseFailedError("simulated tool_use_failed")
-
-        if self.always_request_tool and tools:
-            yield LLMStreamChunk(
-                finish_reason="tool_calls",
-                tool_calls=[
-                    LLMToolCall(
-                        id=f"call_loop_{call_idx}",
-                        name="get_current_datetime",
-                        arguments='{"timezone": "Asia/Bangkok"}',
-                    )
-                ],
-                usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
-            )
-            return
-
-        if call_idx == 0 and tools:
-            yield LLMStreamChunk(
-                finish_reason="tool_calls",
-                tool_calls=[
-                    LLMToolCall(
-                        id="call_dt_1",
-                        name="get_current_datetime",
-                        arguments='{"timezone": "Asia/Bangkok"}',
-                    )
-                ],
-                usage={"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
-            )
-            return
-
-        yield LLMStreamChunk(delta="วันนี้ตรวจสอบแล้ว [1]")
-        yield LLMStreamChunk(
-            finish_reason="stop",
-            usage={"prompt_tokens": 30, "completion_tokens": 8, "total_tokens": 38},
-        )
-
-    async def health_check(self) -> dict[str, str]:
-        return {"status": "healthy"}
-
-
-async def test_chat_service_tool_calling_loop_persists_traces() -> None:
+async def test_chat_service_no_context_refusal_guardrail() -> None:
     col_id = uuid4()
     session_id = uuid4()
-    collection = Collection(
-        id=col_id,
-        tenant_id="default",
-        slug="hr",
-        name="HR",
-        settings_json={"use_tools": True, "enabled_tools": ["get_current_datetime"]},
-    )
+    collection = Collection(id=col_id, tenant_id="default", slug="hr", name="HR", settings_json={})
     chat_session = ChatSession(id=session_id, collection_id=col_id, title="New Chat", model="m1")
 
-    llm = _ToolLoopLLM()
-    retrieval = _RecordingRetrieval(uuid4())
-    registry = create_default_registry()
-    service = ChatService(
-        Settings(tools_enabled=True),
+    llm = _RecordingLLM()
+    empty_retrieval = _RecordingRetrieval(uuid4(), return_empty=True)
+    service_enabled = ChatService(
+        Settings(no_context_refusal_enabled=True),
         llm,  # type: ignore[arg-type]
-        retrieval,  # type: ignore[arg-type]
-        tool_registry=registry,
+        empty_retrieval,  # type: ignore[arg-type]
     )
     db = _FakeAsyncDBSession(chat_session, collection)
 
-    frames = [
+    th_frames = [
         frame
-        async for frame in service.stream_answer(
+        async for frame in service_enabled.stream_answer(
             db,  # type: ignore[arg-type]
             session_id,
-            ChatStreamRequest(question="วันนี้วันที่เท่าไหร่แล้ว"),
+            ChatStreamRequest(question="วันนี้อากาศเป็นอย่างไร"),
         )
     ]
-    parsed = _parse_sse_frames(frames)
-    event_names = [name for name, _ in parsed]
-    assert "tool_call" in event_names
-    assert "tool_result" in event_names
+    th_events = dict(_parse_sse_frames(th_frames))
+    assert th_events["meta"]["no_context_refusal"] is True
+    assert th_events["citations"]["citations"] == []
+    assert th_events["token"]["delta"] == NO_CONTEXT_MESSAGE_TH
+    assert th_events["done"]["token_usage"] is None
+    assert len(llm.calls) == 0
 
-    events_map = dict(parsed)
-    assert events_map["tool_call"]["status"] == "running"
-    assert events_map["tool_call"]["name"] == "get_current_datetime"
-    assert events_map["tool_result"]["status"] == "success"
-    assert "buddhist_year" in str(events_map["tool_result"]["output"])
-    assert events_map["done"]["tool_calls_count"] == 1
-    assert events_map["done"]["token_usage"] == {
-        "prompt_tokens": 50,
-        "completion_tokens": 18,
-        "total_tokens": 68,
-    }
-
-    assert len(llm.calls) == 2
-    assistant_msgs = [m for m in db.messages if m.role == "assistant"]
-    assert len(assistant_msgs) == 1
-    assert len(assistant_msgs[0].tool_calls_json) == 1
-    assert assistant_msgs[0].tool_calls_json[0]["name"] == "get_current_datetime"
-
-
-async def test_chat_service_respects_max_iterations_and_tool_use_failed_fallback() -> None:
-    col_id = uuid4()
-    session_id = uuid4()
-    collection = Collection(
-        id=col_id,
-        tenant_id="default",
-        slug="ops",
-        name="Ops",
-        settings_json={"use_tools": True},
-    )
-    chat_session = ChatSession(id=session_id, collection_id=col_id, title="New Chat", model="m1")
-    retrieval = _RecordingRetrieval(uuid4())
-    registry = create_default_registry()
-
-    loop_llm = _ToolLoopLLM(always_request_tool=True)
-    service_max = ChatService(
-        Settings(tools_enabled=True, tools_max_iterations=2),
-        loop_llm,  # type: ignore[arg-type]
-        retrieval,  # type: ignore[arg-type]
-        tool_registry=registry,
-    )
-    db1 = _FakeAsyncDBSession(chat_session, collection)
-    frames_max = [
+    en_frames = [
         frame
-        async for frame in service_max.stream_answer(
-            db1,  # type: ignore[arg-type]
+        async for frame in service_enabled.stream_answer(
+            db,  # type: ignore[arg-type]
             session_id,
-            ChatStreamRequest(question="เช็คเวลาให้หน่อย"),
+            ChatStreamRequest(question="What is the weather today?"),
         )
     ]
-    assert len(loop_llm.calls) == 3
-    assert loop_llm.calls[0]["tools"] is not None
-    assert loop_llm.calls[1]["tools"] is not None
-    assert loop_llm.calls[2]["tools"] is None
-    assert dict(_parse_sse_frames(frames_max))["done"]["tool_calls_count"] == 2
+    en_events = dict(_parse_sse_frames(en_frames))
+    assert en_events["meta"]["no_context_refusal"] is True
+    assert en_events["token"]["delta"] == NO_CONTEXT_MESSAGE_EN
+    assert len(llm.calls) == 0
 
-    fallback_llm = _ToolLoopLLM(fail_first_tool_use=True)
-    service_fb = ChatService(
-        Settings(tools_enabled=True),
-        fallback_llm,  # type: ignore[arg-type]
-        retrieval,  # type: ignore[arg-type]
-        tool_registry=registry,
+    # When disabled, Main Answer LLM is still invoked
+    service_disabled = ChatService(
+        Settings(no_context_refusal_enabled=False),
+        llm,  # type: ignore[arg-type]
+        empty_retrieval,  # type: ignore[arg-type]
     )
-    db2 = _FakeAsyncDBSession(chat_session, collection)
-    frames_fb = [
+    _ = [
         frame
-        async for frame in service_fb.stream_answer(
-            db2,  # type: ignore[arg-type]
+        async for frame in service_disabled.stream_answer(
+            db,  # type: ignore[arg-type]
             session_id,
-            ChatStreamRequest(question="ข้อมูลในเอกสาร"),
+            ChatStreamRequest(question="คำถามทั่วไป"),
         )
     ]
-    fb_events = dict(_parse_sse_frames(frames_fb))
-    assert len(fallback_llm.calls) == 2
-    assert fallback_llm.calls[0]["tools"] is not None
-    assert fallback_llm.calls[1]["tools"] is None
-    assert fb_events["token"]["delta"] == "วันนี้ตรวจสอบแล้ว [1]"
-    assert fb_events["done"]["tool_calls_count"] == 0
+    assert len(llm.calls) == 1
 
 
 def test_build_context_block_and_history_truncation_enforce_budgets() -> None:

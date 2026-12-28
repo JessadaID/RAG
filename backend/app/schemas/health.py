@@ -2,15 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field
-
-
-class ToolMetadataResponse(BaseModel):
-    """Public metadata for a registered backend tool."""
-
-    name: str
-    description: str
-    parameters: dict[str, Any]
+from pydantic import BaseModel
 
 
 class ModelSettingsResponse(BaseModel):
@@ -27,13 +19,14 @@ class ModelSettingsResponse(BaseModel):
     reranker_model: str
     prompt_guard_provider: str
     prompt_guard_model: str
+    prompt_guard_api_base_url: str = ""
+    no_context_refusal_enabled: bool = True
     query_rewriter_provider: str = "disabled"
     query_rewriter_model: str = ""
     query_rewriter_api_base_url: str = ""
-    tools_enabled: bool = True
-    tools_max_iterations: int = 5
-    tools_timeout_seconds: float = 10.0
-    available_tools: list[ToolMetadataResponse] = Field(default_factory=list)
+    contextualizer_provider: str = "disabled"
+    contextualizer_model: str = ""
+    contextualizer_api_base_url: str = ""
 
 
 class ComponentHealth(BaseModel):
@@ -56,3 +49,4 @@ class SystemHealthResponse(BaseModel):
     reranker: ComponentHealth
     prompt_guard: ComponentHealth
     query_rewriter: ComponentHealth
+    contextualizer: ComponentHealth

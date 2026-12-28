@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CollectionSelector } from '../components/CollectionSelector';
-import { ChevronDownIcon, WrenchIcon } from '../components/Icons';
+import { ChevronDownIcon } from '../components/Icons';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import type { Collection, CollectionSettings, ModelSettings } from '../types';
 
@@ -20,7 +20,7 @@ interface SettingsPageProps {
 const EnvSummaryStrip: React.FC<{ modelSettings: ModelSettings }> = ({
   modelSettings,
 }) => (
-  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
     <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
       <div className="text-[11px] text-slate-400">ระบบ OCR</div>
       <div className="text-slate-100 font-medium truncate" title={modelSettings.ocr_model}>
@@ -83,19 +83,32 @@ const EnvSummaryStrip: React.FC<{ modelSettings: ModelSettings }> = ({
       </div>
     </div>
 
+    <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
+      <div className="text-[11px] text-slate-400">Contextualizer</div>
+      <div
+        className="text-slate-100 font-medium truncate"
+        title={
+          modelSettings.contextualizer_provider === 'disabled'
+            ? 'disabled'
+            : modelSettings.contextualizer_model || modelSettings.contextualizer_provider
+        }
+      >
+        {modelSettings.contextualizer_provider === 'disabled'
+          ? 'disabled'
+          : modelSettings.contextualizer_model || modelSettings.contextualizer_provider}
+      </div>
+    </div>
+
     <div className="aurora-glass-card rounded-[20px] p-4 space-y-1.5">
-      <div className="text-[11px] text-slate-400">Tool Calling</div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="text-[11px] text-slate-400">No-Context Guard</div>
+      <div>
         <span
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${modelSettings.tools_enabled
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${modelSettings.no_context_refusal_enabled
             ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
             : 'bg-white/[0.06] border-white/[0.10] text-slate-300'
             }`}
         >
-          {modelSettings.tools_enabled ? 'เปิดใช้งาน (.env)' : 'ปิดใช้งาน (.env)'}
-        </span>
-        <span className="text-[11px] text-slate-400 tabular-nums">
-          {modelSettings.available_tools.length} tool
+          {modelSettings.no_context_refusal_enabled ? 'เปิดใช้งาน (.env)' : 'ปิดใช้งาน (.env)'}
         </span>
       </div>
     </div>
@@ -224,8 +237,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     ...activeCollection.settings,
     groq_model:
       activeCollection.settings.groq_model || modelSettings?.groq_default_model || '',
-    use_tools: activeCollection.settings.use_tools ?? false,
-    enabled_tools: activeCollection.settings.enabled_tools ?? null,
   };
 
   const setForm = (next: CollectionSettings) => {
@@ -447,119 +458,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             label="เปิดใช้งาน Reranker"
             description="จัดอันดับความเกี่ยวข้องของเนื้อหาใหม่ (ต้องตั้งค่า RERANKER_PROVIDER != disabled ใน .env)"
           />
-        </section>
-
-        {/* Section 4: Tool Calling */}
-        <section className="aurora-glass-card rounded-[24px] p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <WrenchIcon className="w-4 h-4 text-emerald-300 shrink-0" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-100">
-                Tool Calling (เครื่องมือตรวจสอบข้อมูล)
-              </h2>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                อนุญาตให้โมเดลเรียก Python Read-only Tools เพื่อเช็คข้อมูลสดเพิ่มเติมจากเอกสารในชุดข้อมูลนี้
-              </p>
-            </div>
-          </div>
-
-          {modelSettings && !modelSettings.tools_enabled && (
-            <div className="px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-200">
-              ระบบ Tool Calling ถูกปิดอยู่ใน .env (TOOLS_ENABLED=false) การตั้งค่านี้จะมีผลเมื่อเปิดใช้งานใน .env
-            </div>
-          )}
-
-          <ToggleSwitch
-            checked={form.use_tools}
-            onChange={(checked) => setForm({ ...form, use_tools: checked })}
-            label="เปิดใช้งาน Tool Calling สำหรับชุดข้อมูลนี้"
-            description="อนุญาตให้โมเดลเรียกใช้ Tool ที่เปิดสิทธิ์ไว้ด้านล่างระหว่างสร้างคำตอบ"
-          />
-
-          {form.use_tools && (
-            <div className="space-y-3 pt-1">
-              <ToggleSwitch
-                checked={form.enabled_tools === null}
-                onChange={(allowAll) =>
-                  setForm({
-                    ...form,
-                    enabled_tools: allowAll
-                      ? null
-                      : (modelSettings?.available_tools ?? []).map((t) => t.name),
-                  })
-                }
-                label="อนุญาตทุก Tool ที่ลงทะเบียนอัตโนมัติ"
-                description="เปิดสิทธิ์ให้ใช้ทุก Tool ในระบบ หรือปิดเพื่อเลือกอนุญาตเฉพาะบาง Tool ด้านล่าง"
-              />
-
-              <div className="aurora-glass-panel rounded-2xl p-4 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-200">
-                    รายการ Tool ที่ลงทะเบียนใน Backend
-                  </span>
-                  <span className="text-[11px] text-slate-400 tabular-nums">
-                    {(modelSettings?.available_tools ?? []).length} รายการ
-                  </span>
-                </div>
-
-                {(modelSettings?.available_tools ?? []).length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    ยังไม่มี Tool ที่ลงทะเบียนใน ToolRegistry
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {(modelSettings?.available_tools ?? []).map((tool) => {
-                      const allowAll = form.enabled_tools === null;
-                      const isChecked =
-                        allowAll || (form.enabled_tools ?? []).includes(tool.name);
-
-                      const handleToggleTool = () => {
-                        if (allowAll) return;
-                        const current = form.enabled_tools ?? [];
-                        const next = current.includes(tool.name)
-                          ? current.filter((n) => n !== tool.name)
-                          : [...current, tool.name];
-                        setForm({ ...form, enabled_tools: next });
-                      };
-
-                      return (
-                        <label
-                          key={tool.name}
-                          className={`flex items-start gap-3 rounded-xl border p-3 transition-colors ${isChecked
-                            ? 'border-emerald-400/25 bg-emerald-500/[0.06]'
-                            : 'border-white/[0.06] bg-white/[0.02]'
-                            } ${allowAll ? 'cursor-default' : 'cursor-pointer hover:bg-white/[0.04]'}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={allowAll}
-                            onChange={handleToggleTool}
-                            className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/40 text-emerald-500 focus:ring-emerald-400/40 disabled:opacity-60"
-                          />
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-medium text-slate-100">
-                                {tool.name}
-                              </span>
-                              {allowAll && (
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-[10px] text-emerald-300">
-                                  อัตโนมัติ
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                              {tool.description}
-                            </p>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
         </section>
 
         {message && (

@@ -170,14 +170,12 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
 
   const isGlass = variant === 'glass';
   const triggerClass = isGlass
-    ? `inline-flex items-center gap-2 rounded-full border pl-3.5 pr-3 py-2 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-        open
-          ? 'bg-white/[0.1] border-emerald-400/40'
-          : 'bg-[#0f1116]/75 border-white/[0.12] hover:border-emerald-400/35 hover:bg-white/[0.06]'
-      }`
-    : `inline-flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-        open ? 'bg-[#2a2a2a]' : 'bg-transparent hover:bg-[#2a2a2a]'
-      }`;
+    ? `inline-flex items-center gap-2 rounded-full border pl-3.5 pr-3 py-2 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${open
+      ? 'bg-white/[0.1] border-emerald-400/40'
+      : 'bg-[#0f1116]/75 border-white/[0.12] hover:border-emerald-400/35 hover:bg-white/[0.06]'
+    }`
+    : `inline-flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${open ? 'bg-[#2a2a2a]' : 'bg-transparent hover:bg-[#2a2a2a]'
+    }`;
   const popoverSurfaceClass = isGlass
     ? 'bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.10)]'
     : 'bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/60';
@@ -242,9 +240,8 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
                   aria-selected={isSelected}
                   onMouseEnter={() => setFocusedIndex(index)}
                   onClick={() => selectCollectionById(collection.id, true)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${
-                    isFocused ? optionHoverClass : optionInactiveHoverClass
-                  }`}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${isFocused ? optionHoverClass : optionInactiveHoverClass
+                    }`}
                 >
                   <span className="w-4 shrink-0 flex items-center justify-center">
                     {isSelected ? (
@@ -278,9 +275,8 @@ export const CollectionSelector: React.FC<CollectionSelectorProps> = ({
                   closeMenu(false);
                   onManageCollections();
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium text-slate-100 transition-colors cursor-pointer ${
-                  isGlass ? 'hover:bg-white/[0.08]' : 'hover:bg-[#2f2f2f]'
-                }`}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium text-slate-100 transition-colors cursor-pointer ${isGlass ? 'hover:bg-white/[0.08]' : 'hover:bg-[#2f2f2f]'
+                  }`}
               >
                 <span className="pl-7">จัดการชุดข้อมูล</span>
                 <ChevronRightIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />

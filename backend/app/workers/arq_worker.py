@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.database import create_engine_and_sessionmaker
 from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
+from app.providers.contextualizer import create_contextualizer
 from app.providers.embedding import OllamaEmbeddingProvider
 from app.providers.ocr import OpenThaiOCRProvider
 from app.services.ingestion import IngestionService
@@ -27,6 +28,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     storage = LocalStorageService(settings.resolved_storage_dir)
     ocr_provider = OpenThaiOCRProvider(http_client, settings)
     embedding_provider = OllamaEmbeddingProvider(http_client, settings)
+    contextualizer = create_contextualizer(http_client, settings)
 
     ctx["settings"] = settings
     ctx["engine"] = engine
@@ -38,6 +40,8 @@ async def startup(ctx: dict[str, Any]) -> None:
         progress_store=progress_store,
         ocr_provider=ocr_provider,
         embedding_provider=embedding_provider,
+        contextualizer=contextualizer,
+        contextualizer_concurrency=settings.contextualizer_concurrency,
     )
 
 

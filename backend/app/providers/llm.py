@@ -1,4 +1,4 @@
-"""Groq Cloud LLM provider with env-driven models and SSE streaming."""
+"""OpenAI-compatible LLM provider (Groq Cloud or Local Server) with SSE streaming."""
 
 import asyncio
 import json
@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 
 from app.core.config import Settings
-from app.core.exceptions import ProviderError, RateLimitError, ToolUseFailedError
-from app.providers.base import LLMStreamChunk, LLMToolCall
+from app.core.exceptions import ProviderError, RateLimitError
+from app.providers.base import LLMStreamChunk
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +24,13 @@ _RETRY_JITTER_MAX_SECONDS = 0.25
 
 
 def supports_reasoning_effort(model_name: str) -> bool:
-    """Return True when the target Groq model supports the reasoning_effort parameter."""
+    """Return True when the target model supports the reasoning_effort parameter."""
     lowered = model_name.strip().lower()
     return any(marker in lowered for marker in _REASONING_EFFORT_MODEL_MARKERS)
 
 
 def parse_retry_after_seconds(headers: httpx.Headers, body_text: str) -> float | None:
-    """Extract wait seconds from Retry-After header or Groq error body text."""
+    """Extract wait seconds from Retry-After header or error body text."""
     header_val = headers.get("retry-after")
     if header_val:
         try:
@@ -104,46 +104,6 @@ class ThinkTagFilter:
         return rem
 
 
-class ToolCallAccumulator:
-    """Accumulate streaming delta.tool_calls fragments indexed by call slot."""
-
-    def __init__(self) -> None:
-        self._by_index: dict[int, dict[str, str]] = {}
-
-    def feed(self, deltas: list[dict[str, Any]]) -> None:
-        """Merge a list of OpenAI-compatible delta.tool_calls chunks."""
-        for tc in deltas:
-            idx = int(tc.get("index", 0))
-            acc = self._by_index.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-            tc_id = tc.get("id")
-            if tc_id and not acc["id"]:
-                acc["id"] = str(tc_id)
-            fn = tc.get("function") or {}
-            fn_name = fn.get("name")
-            if fn_name:
-                acc["name"] += str(fn_name)
-            fn_args = fn.get("arguments")
-            if fn_args:
-                acc["arguments"] += str(fn_args)
-
-    def has_calls(self) -> bool:
-        """Return True if at least one tool call fragment has been accumulated."""
-        return bool(self._by_index)
-
-    def build_and_clear(self) -> list[LLMToolCall]:
-        """Return sorted completed LLMToolCall objects and clear internal buffer."""
-        calls = [
-            LLMToolCall(
-                id=acc["id"] or f"call_{idx}",
-                name=acc["name"],
-                arguments=acc["arguments"],
-            )
-            for idx, acc in sorted(self._by_index.items())
-        ]
-        self._by_index.clear()
-        return calls
-
-
 class GroqLLMProvider:
     """Async OpenAI-compatible LLM client (Groq Cloud or Local Server) configured from .env."""
 
@@ -173,10 +133,8 @@ class GroqLLMProvider:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 2048,
-        tools: list[dict[str, Any]] | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
     ) -> AsyncIterator[LLMStreamChunk]:
-        """Stream chat completion tokens and optional tool calls from Groq API."""
+        """Stream chat completion tokens from the configured OpenAI-compatible endpoint."""
         target_model = (model or self.default_model).strip()
         payload: dict[str, Any] = {
             "model": target_model,
@@ -187,18 +145,12 @@ class GroqLLMProvider:
         }
         if self.reasoning_effort != "none" and supports_reasoning_effort(target_model):
             payload["reasoning_effort"] = self.reasoning_effort
-        if tools:
-            payload["tools"] = tools
-            if tool_choice is not None:
-                payload["tool_choice"] = tool_choice
 
         think_filter = ThinkTagFilter()
-        tool_accumulator = ToolCallAccumulator()
 
         try:
             for attempt in range(self.rate_limit_max_retries + 1):
                 think_filter = ThinkTagFilter()
-                tool_accumulator = ToolCallAccumulator()
                 retry_wait_seconds: float | None = None
 
                 async with self.http_client.stream(
@@ -228,7 +180,7 @@ class GroqLLMProvider:
                                 0.0, _RETRY_JITTER_MAX_SECONDS
                             )
                             logger.warning(
-                                "Groq 429 rate limit on attempt %d/%d; retrying in %.2fs: %s",
+                                "LLM 429 rate limit on attempt %d/%d; retrying in %.2fs: %s",
                                 attempt + 1,
                                 self.rate_limit_max_retries + 1,
                                 retry_wait_seconds,
@@ -236,31 +188,10 @@ class GroqLLMProvider:
                             )
                         else:
                             raise RateLimitError(f"Groq rate limit exceeded: {preview}")
-                    elif response.status_code == 400:
-                        body = await response.aread()
-                        text = body.decode("utf-8", "ignore")
-                        failed_gen: str | None = None
-                        is_tool_use_failed = "tool_use_failed" in text
-                        try:
-                            err_json = json.loads(text)
-                            err_obj = err_json.get("error") or {}
-                            if err_obj.get("code") == "tool_use_failed":
-                                is_tool_use_failed = True
-                            raw_fg = err_obj.get("failed_generation")
-                            if raw_fg is not None:
-                                failed_gen = str(raw_fg)
-                        except json.JSONDecodeError:
-                            pass
-                        if is_tool_use_failed:
-                            raise ToolUseFailedError(
-                                f"Groq tool_use_failed: {text[:300]}",
-                                failed_generation=failed_gen,
-                            )
-                        raise ProviderError(f"Groq API error (400): {text[:300]}")
                     elif response.status_code != 200:
                         body = await response.aread()
                         msg = body.decode("utf-8", "ignore")[:300]
-                        raise ProviderError(f"Groq API error ({response.status_code}): {msg}")
+                        raise ProviderError(f"LLM API error ({response.status_code}): {msg}")
                     else:
                         async for line in response.aiter_lines():
                             if not line or not line.startswith("data:"):
@@ -281,10 +212,6 @@ class GroqLLMProvider:
                                 continue
                             choice = choices[0]
                             delta_obj = choice.get("delta") or {}
-                            delta_tool_calls = delta_obj.get("tool_calls")
-                            if isinstance(delta_tool_calls, list) and delta_tool_calls:
-                                tool_accumulator.feed(delta_tool_calls)
-
                             delta_content = delta_obj.get("content") or ""
                             finish_reason = choice.get("finish_reason")
                             if delta_content:
@@ -295,32 +222,18 @@ class GroqLLMProvider:
                                 tail = think_filter.flush()
                                 if tail:
                                     yield LLMStreamChunk(delta=tail)
-                                completed_calls: list[LLMToolCall] | None = None
-                                if finish_reason == "tool_calls" or (
-                                    finish_reason and tool_accumulator.has_calls()
-                                ):
-                                    completed_calls = tool_accumulator.build_and_clear()
-                                yield LLMStreamChunk(
-                                    finish_reason=finish_reason,
-                                    usage=usage,
-                                    tool_calls=completed_calls,
-                                )
+                                yield LLMStreamChunk(finish_reason=finish_reason, usage=usage)
 
                 if retry_wait_seconds is not None:
                     await asyncio.sleep(retry_wait_seconds)
                     continue
                 break
         except httpx.HTTPError as exc:
-            raise ProviderError(f"Groq network error: {exc}") from exc
+            raise ProviderError(f"LLM network error: {exc}") from exc
 
         tail = think_filter.flush()
         if tail:
             yield LLMStreamChunk(delta=tail)
-        if tool_accumulator.has_calls():
-            yield LLMStreamChunk(
-                finish_reason="tool_calls",
-                tool_calls=tool_accumulator.build_and_clear(),
-            )
 
     async def health_check(self) -> dict[str, Any]:
         """Verify LLM credentials (when required) and endpoint reachability."""

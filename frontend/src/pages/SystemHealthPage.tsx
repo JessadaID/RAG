@@ -50,6 +50,7 @@ const OverallStatusBanner: React.FC<{ health: SystemHealth }> = ({ health }) => 
     health.reranker,
     health.prompt_guard,
     health.query_rewriter,
+    health.contextualizer,
   ].filter((c) => c && c.status !== 'disabled');
   const components = [...coreComponents, ...optionalComponents];
   const healthyCount = components.filter((c) => c.status === 'healthy').length;
@@ -193,8 +194,9 @@ export const SystemHealthPage: React.FC = () => {
             <HealthCard title="Ollama (BAAI/bge-m3)" component={health.ollama} />
             <HealthCard title="Main Answer LLM API" component={health.groq} />
             <HealthCard title="Query Rewriter LLM" component={health.query_rewriter} />
+            <HealthCard title="Contextualizer LLM" component={health.contextualizer} />
             <HealthCard title="Reranker (bge-reranker-v2-m3)" component={health.reranker} />
-            <HealthCard title="Prompt Guard (Qwen3Guard)" component={health.prompt_guard} />
+            <HealthCard title="Prompt Guard" component={health.prompt_guard} />
           </div>
         </>
       )}

@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    get_contextualizer_provider,
     get_db,
     get_embedding_provider,
     get_llm_provider,
@@ -18,7 +19,12 @@ from app.api.deps import (
     get_redis,
     get_reranker_provider,
 )
-from app.providers.base import PromptGuardProvider, QueryRewriterProvider, RerankerProvider
+from app.providers.base import (
+    ContextualizerProvider,
+    PromptGuardProvider,
+    QueryRewriterProvider,
+    RerankerProvider,
+)
 from app.providers.embedding import OllamaEmbeddingProvider
 from app.providers.llm import GroqLLMProvider
 from app.providers.ocr import OpenThaiOCRProvider
@@ -37,8 +43,9 @@ async def system_health(
     reranker: RerankerProvider = Depends(get_reranker_provider),
     prompt_guard: PromptGuardProvider = Depends(get_prompt_guard_provider),
     query_rewriter: QueryRewriterProvider = Depends(get_query_rewriter_provider),
+    contextualizer: ContextualizerProvider = Depends(get_contextualizer_provider),
 ) -> SystemHealthResponse:
-    """Inspect health of core services, optional reranker, prompt guard, and query rewriter."""
+    """Inspect health of core services and optional AI components."""
     pg_details: dict[str, Any] = {}
     try:
         res = await session.execute(
@@ -69,20 +76,28 @@ async def system_health(
         arq_status = "unhealthy"
         arq_details = {"detail": str(exc)}
 
-    ocr_info, ollama_info, groq_info, reranker_info, guard_info, rewriter_info = (
-        await asyncio.gather(
-            ocr_provider.health_check(),
-            embedding_provider.health_check(),
-            llm_provider.health_check(),
-            reranker.health_check(),
-            prompt_guard.health_check(),
-            query_rewriter.health_check(),
-        )
+    (
+        ocr_info,
+        ollama_info,
+        groq_info,
+        reranker_info,
+        guard_info,
+        rewriter_info,
+        ctx_info,
+    ) = await asyncio.gather(
+        ocr_provider.health_check(),
+        embedding_provider.health_check(),
+        llm_provider.health_check(),
+        reranker.health_check(),
+        prompt_guard.health_check(),
+        query_rewriter.health_check(),
+        contextualizer.health_check(),
     )
 
     reranker_status = str(reranker_info.get("status", "unhealthy"))
     guard_status = str(guard_info.get("status", "unhealthy"))
     rewriter_status = str(rewriter_info.get("status", "unhealthy"))
+    ctx_status = str(ctx_info.get("status", "unhealthy"))
     statuses = [
         pg_status,
         redis_status,
@@ -90,12 +105,9 @@ async def system_health(
         str(ollama_info.get("status", "unhealthy")),
         str(groq_info.get("status", "unhealthy")),
     ]
-    if reranker_status != "disabled":
-        statuses.append(reranker_status)
-    if guard_status != "disabled":
-        statuses.append(guard_status)
-    if rewriter_status != "disabled":
-        statuses.append(rewriter_status)
+    for opt_status in (reranker_status, guard_status, rewriter_status, ctx_status):
+        if opt_status != "disabled":
+            statuses.append(opt_status)
     overall = "healthy" if all(s == "healthy" for s in statuses) else "degraded"
 
     return SystemHealthResponse(
@@ -118,4 +130,5 @@ async def system_health(
         reranker=ComponentHealth(status=reranker_status, details=reranker_info),
         prompt_guard=ComponentHealth(status=guard_status, details=guard_info),
         query_rewriter=ComponentHealth(status=rewriter_status, details=rewriter_info),
+        contextualizer=ComponentHealth(status=ctx_status, details=ctx_info),
     )

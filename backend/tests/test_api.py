@@ -11,6 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import (
     get_app_settings,
     get_arq_pool,
+    get_contextualizer_provider,
     get_db,
     get_embedding_provider,
     get_llm_provider,
@@ -87,6 +88,7 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
     app.dependency_overrides[get_reranker_provider] = lambda: _MockDisabledProvider()
     app.dependency_overrides[get_prompt_guard_provider] = lambda: _MockDisabledProvider()
     app.dependency_overrides[get_query_rewriter_provider] = lambda: _MockDisabledProvider()
+    app.dependency_overrides[get_contextualizer_provider] = lambda: _MockDisabledProvider()
     return app
 
 
@@ -98,7 +100,11 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         query_rewriter_provider="openai_compatible",
         query_rewriter_api_base_url="http://localhost:9000/v1",
         query_rewriter_model="qwen3-rewriter",
+        contextualizer_provider="openai_compatible",
+        contextualizer_api_base_url="http://localhost:9001/v1",
+        contextualizer_model="qwen3-ctx",
         prompt_guard_provider="disabled",
+        no_context_refusal_enabled=True,
     )
     app = _build_test_app(settings, LocalStorageService(tmp_path), FakeRedis())
 
@@ -109,16 +115,18 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         assert body["groq_default_model"] == "llama-3.3-70b-versatile"
         assert body["llm_api_base_url"] == "http://localhost:8080/v1"
         assert "cache_enabled" not in body
+        assert "tools_enabled" not in body
+        assert "available_tools" not in body
+        assert body["no_context_refusal_enabled"] is True
         assert body["query_rewriter_provider"] == "openai_compatible"
         assert body["query_rewriter_model"] == "qwen3-rewriter"
         assert body["query_rewriter_api_base_url"] == "http://localhost:9000/v1"
+        assert body["contextualizer_provider"] == "openai_compatible"
+        assert body["contextualizer_model"] == "qwen3-ctx"
+        assert body["contextualizer_api_base_url"] == "http://localhost:9001/v1"
         assert body["reranker_model"] == "BAAI/bge-reranker-v2-m3"
         assert body["prompt_guard_provider"] == "disabled"
         assert body["prompt_guard_model"] == "sileader/qwen3guard:0.6b"
-        assert body["tools_enabled"] is True
-        assert body["tools_max_iterations"] == 5
-        assert body["tools_timeout_seconds"] == 10.0
-        assert any(t["name"] == "get_current_datetime" for t in body["available_tools"])
         assert "qwen/qwen3-32b" in body["groq_available_models"]
 
         res_health = await client.get("/api/v1/health")
@@ -132,6 +140,7 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         assert health["reranker"]["status"] == "disabled"
         assert health["prompt_guard"]["status"] == "disabled"
         assert health["query_rewriter"]["status"] == "disabled"
+        assert health["contextualizer"]["status"] == "disabled"
 
         res_clear = await client.post("/api/v1/health/cache/clear")
         assert res_clear.status_code == 404
