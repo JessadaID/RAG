@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db, get_storage
+from app.api.deps import get_current_principal, get_db, get_storage, require_permission
 from app.core.config import DEFAULT_TENANT_ID
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.storage import LocalStorageService
@@ -44,7 +44,11 @@ def _to_response(col: Collection, doc_count: int = 0) -> CollectionResponse:
     )
 
 
-@router.get("", response_model=list[CollectionResponse])
+@router.get(
+    "",
+    response_model=list[CollectionResponse],
+    dependencies=[Depends(get_current_principal)],
+)
 async def list_collections(session: AsyncSession = Depends(get_db)) -> list[CollectionResponse]:
     """Return all collections along with document counts."""
     stmt = (
@@ -57,7 +61,12 @@ async def list_collections(session: AsyncSession = Depends(get_db)) -> list[Coll
     return [_to_response(col, int(doc_count)) for col, doc_count in rows]
 
 
-@router.post("", response_model=CollectionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=CollectionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def create_collection(
     payload: CollectionCreate,
     session: AsyncSession = Depends(get_db),
@@ -85,7 +94,11 @@ async def create_collection(
     return _to_response(col, 0)
 
 
-@router.get("/{collection_id}", response_model=CollectionResponse)
+@router.get(
+    "/{collection_id}",
+    response_model=CollectionResponse,
+    dependencies=[Depends(get_current_principal)],
+)
 async def get_collection(
     collection_id: UUID,
     session: AsyncSession = Depends(get_db),
@@ -100,7 +113,11 @@ async def get_collection(
     return _to_response(col, int(doc_count or 0))
 
 
-@router.patch("/{collection_id}", response_model=CollectionResponse)
+@router.patch(
+    "/{collection_id}",
+    response_model=CollectionResponse,
+    dependencies=[Depends(require_permission("kb:manage", "settings:manage"))],
+)
 async def update_collection(
     collection_id: UUID,
     payload: CollectionUpdate,
@@ -126,7 +143,11 @@ async def update_collection(
     return _to_response(col, int(doc_count or 0))
 
 
-@router.delete("/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{collection_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def delete_collection(
     collection_id: UUID,
     session: AsyncSession = Depends(get_db),

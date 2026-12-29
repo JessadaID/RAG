@@ -21,6 +21,7 @@ from app.models import (  # noqa: F401
     DocumentPage,
     ParentChunk,
     QueryUsageLog,
+    User,
 )
 
 config = context.config

@@ -3,9 +3,18 @@
 from fnmatch import fnmatch
 from typing import Any
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate_auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests isolated from .env JWT_SECRET_KEY / ADMIN_API_KEY settings."""
+    monkeypatch.setenv("JWT_SECRET_KEY", "")
+    monkeypatch.setenv("ADMIN_API_KEY", "")
+
 
 class FakeRedis:
-    """Minimal async Redis fake supporting get, set, incr, delete, scan_iter, and info."""
+    """Minimal async Redis fake supporting get, set, incr, expire, delete, scan_iter, and info."""
 
     def __init__(self) -> None:
         self.store: dict[str, str] = {}
@@ -22,6 +31,10 @@ class FakeRedis:
         current = int(self.store.get(key, "0")) + 1
         self.store[key] = str(current)
         return current
+
+    async def expire(self, key: str, seconds: int) -> bool:
+        _ = (key, seconds)
+        return True
 
     async def delete(self, *keys: str) -> int:
         deleted = 0

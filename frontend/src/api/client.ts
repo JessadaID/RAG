@@ -2,19 +2,23 @@ import type {
   ApiKeyCreatedResponse,
   ApiKeyCreatePayload,
   ApiKeyItem,
+  AuthStatus,
   ChatSession,
   ChatSessionDetail,
   Collection,
   CollectionSettings,
+  CurrentUser,
   DashboardResponse,
   DocumentItem,
   DocumentPage,
   DocumentPageUpdateItem,
   DocumentProgress,
   ModelSettings,
+  PermissionKey,
   RuntimeSettingsResponse,
   RuntimeSettingsUpdate,
   SystemHealth,
+  UserItem,
 } from '../types';
 
 export interface AnalyticsQueryParams {
@@ -85,6 +89,7 @@ export class ApiError extends Error {
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: 'include',
     headers: {
       ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...buildAdminHeaders(),
@@ -109,6 +114,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function downloadFile(path: string, fallbackFilename: string): Promise<void> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     headers: buildAdminHeaders(),
   });
   if (!res.ok) {
@@ -180,6 +186,7 @@ export const api = {
     signal?: AbortSignal
   ): Promise<Blob> => {
     const res = await fetch(`${API_BASE}/documents/${documentId}/pages/${pageNumber}/image`, {
+      credentials: 'include',
       headers: buildAdminHeaders(),
       signal,
     });
@@ -268,6 +275,52 @@ export const api = {
       `/analytics/export.csv${buildAnalyticsSearchParams(params)}`,
       'rag-usage-report.csv'
     ),
+
+  // Auth
+  getAuthStatus: () => requestJson<AuthStatus>('/auth/status'),
+  setupAdmin: (data: { username: string; password: string }) =>
+    requestJson<CurrentUser>('/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  login: (data: { username: string; password: string }) =>
+    requestJson<CurrentUser>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  logout: () => requestJson<void>('/auth/logout', { method: 'POST' }),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    requestJson<void>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  // Users
+  listUsers: () => requestJson<UserItem[]>('/users'),
+  createUser: (data: {
+    username: string;
+    password: string;
+    permissions: PermissionKey[];
+    is_active?: boolean;
+  }) =>
+    requestJson<UserItem>('/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateUser: (
+    id: string,
+    data: {
+      password?: string;
+      permissions?: PermissionKey[];
+      is_active?: boolean;
+    }
+  ) =>
+    requestJson<UserItem>(`/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteUser: (id: string) =>
+    requestJson<void>(`/users/${id}`, { method: 'DELETE' }),
 };
 
 export interface SSEHandlers {
@@ -300,6 +353,7 @@ export async function streamChatMessage(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/sessions/${sessionId}/messages/stream`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...buildAdminHeaders() },
     body: JSON.stringify(payload),
     signal,

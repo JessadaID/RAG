@@ -3,7 +3,13 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_db, get_effective_settings
+from app.api.deps import (
+    get_app_settings,
+    get_current_principal,
+    get_db,
+    get_effective_settings,
+    require_permission,
+)
 from app.core.config import Settings
 from app.schemas.health import (
     ModelSettingsResponse,
@@ -18,7 +24,11 @@ from app.services.runtime_settings import (
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
 
-@router.get("/models", response_model=ModelSettingsResponse)
+@router.get(
+    "/models",
+    response_model=ModelSettingsResponse,
+    dependencies=[Depends(get_current_principal)],
+)
 async def get_model_settings(
     settings: Settings = Depends(get_effective_settings),
 ) -> ModelSettingsResponse:
@@ -58,7 +68,11 @@ async def get_model_settings(
     )
 
 
-@router.get("/runtime", response_model=RuntimeSettingsResponse)
+@router.get(
+    "/runtime",
+    response_model=RuntimeSettingsResponse,
+    dependencies=[Depends(require_permission("settings:manage"))],
+)
 async def get_runtime_settings(
     session: AsyncSession = Depends(get_db),
     base: Settings = Depends(get_app_settings),
@@ -67,7 +81,11 @@ async def get_runtime_settings(
     return await get_runtime_settings_response(session, base, force_refresh=True)
 
 
-@router.patch("/runtime", response_model=RuntimeSettingsResponse)
+@router.patch(
+    "/runtime",
+    response_model=RuntimeSettingsResponse,
+    dependencies=[Depends(require_permission("settings:manage"))],
+)
 async def patch_runtime_settings(
     payload: RuntimeSettingsUpdate,
     session: AsyncSession = Depends(get_db),

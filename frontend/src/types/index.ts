@@ -342,3 +342,36 @@ export interface DashboardResponse {
   knowledge_gaps: KnowledgeGapItem[];
   filter_options: DashboardFilterOptions;
 }
+
+export type PermissionKey =
+  | 'dashboard:view'
+  | 'chat:use'
+  | 'kb:manage'
+  | 'api_keys:manage'
+  | 'settings:manage'
+  | 'health:view'
+  | 'users:manage';
+
+export interface CurrentUser {
+  id: string | null;
+  username: string;
+  permissions: PermissionKey[];
+  is_virtual_admin: boolean;
+}
+
+export interface AuthStatus {
+  auth_enabled: boolean;
+  needs_setup: boolean;
+  authenticated: boolean;
+  user: CurrentUser | null;
+}
+
+export interface UserItem {
+  id: string;
+  username: string;
+  permissions: PermissionKey[];
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

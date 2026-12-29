@@ -60,6 +60,10 @@ DEFAULT_QUERY_REWRITER_TIMEOUT_SECONDS = 5.0
 DEFAULT_QUERY_REWRITER_HISTORY_MESSAGES = 6
 DEFAULT_QUERY_REWRITER_REASONING_EFFORT = "none"
 MAX_REWRITTEN_QUERY_CHARS = 500
+DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES = 720
+AUTH_LOGIN_MAX_ATTEMPTS = 10
+AUTH_LOGIN_LOCKOUT_SECONDS = 300
+MIN_PASSWORD_LENGTH = 8
 
 
 class Settings(BaseSettings):
@@ -199,6 +203,13 @@ class Settings(BaseSettings):
 
     # Optional Admin API Key protecting non-external management routes
     admin_api_key: str = Field(default="")
+
+    # Admin Portal JWT Auth (HttpOnly Cookie + Bearer)
+    jwt_secret_key: str = Field(default="")
+    jwt_access_token_expire_minutes: int = Field(
+        default=DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES, ge=5, le=43200
+    )
+    jwt_cookie_secure: bool = Field(default=False)
 
     # External Integration API
     external_api_public_base_url: str = Field(default="http://localhost:8000")

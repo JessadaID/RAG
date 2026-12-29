@@ -5,6 +5,7 @@ from app.models.app_setting import AppSetting
 from app.models.chat import ChatMessage, ChatSession
 from app.models.collection import Collection
 from app.models.document import ChildChunk, Document, DocumentPage, ParentChunk
+from app.models.user import User
 
 __all__ = [
     "AppSetting",
@@ -17,4 +18,5 @@ __all__ = [
     "ChatMessage",
     "ApiKey",
     "QueryUsageLog",
+    "User",
 ]

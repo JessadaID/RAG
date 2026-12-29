@@ -11,7 +11,14 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_arq_pool, get_db, get_progress_store, get_storage
+from app.api.deps import (
+    get_app_settings,
+    get_arq_pool,
+    get_db,
+    get_progress_store,
+    get_storage,
+    require_permission,
+)
 from app.core.config import MAX_UPLOAD_SIZE_BYTES, Settings
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.redis import JobProgressStore
@@ -123,7 +130,11 @@ def _to_document_response(doc: Document) -> DocumentResponse:
     )
 
 
-@router.get("/collections/{collection_id}/documents", response_model=list[DocumentResponse])
+@router.get(
+    "/collections/{collection_id}/documents",
+    response_model=list[DocumentResponse],
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def list_documents(
     collection_id: UUID,
     session: AsyncSession = Depends(get_db),
@@ -144,6 +155,7 @@ async def list_documents(
     "/collections/{collection_id}/documents/upload",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_permission("kb:manage"))],
 )
 async def upload_document(
     collection_id: UUID,
@@ -248,7 +260,11 @@ async def upload_document(
     )
 
 
-@router.get("/documents/{document_id}/progress", response_model=DocumentProgressResponse)
+@router.get(
+    "/documents/{document_id}/progress",
+    response_model=DocumentProgressResponse,
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def get_document_progress(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
@@ -319,7 +335,11 @@ async def get_document_progress(
     )
 
 
-@router.get("/documents/{document_id}/pages", response_model=list[DocumentPageResponse])
+@router.get(
+    "/documents/{document_id}/pages",
+    response_model=list[DocumentPageResponse],
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def get_document_pages(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
@@ -350,6 +370,7 @@ async def get_document_pages(
     "/documents/{document_id}/pages",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_permission("kb:manage"))],
 )
 async def update_document_pages(
     document_id: UUID,
@@ -412,7 +433,10 @@ async def update_document_pages(
     return response
 
 
-@router.get("/documents/{document_id}/pages/{page_number}/image")
+@router.get(
+    "/documents/{document_id}/pages/{page_number}/image",
+    dependencies=[Depends(require_permission("chat:use", "kb:manage"))],
+)
 async def get_document_page_image(
     document_id: UUID,
     page_number: int,
@@ -443,7 +467,10 @@ async def get_document_page_image(
     )
 
 
-@router.get("/documents/{document_id}/download")
+@router.get(
+    "/documents/{document_id}/download",
+    dependencies=[Depends(require_permission("chat:use", "kb:manage"))],
+)
 async def download_document(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
@@ -467,6 +494,7 @@ async def download_document(
     "/documents/{document_id}/reindex",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_permission("kb:manage"))],
 )
 async def reindex_document(
     document_id: UUID,
@@ -487,7 +515,11 @@ async def reindex_document(
     return await _enqueue_reindex(session, doc, arq_pool, progress_store)
 
 
-@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_permission("kb:manage"))],
+)
 async def delete_document(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),

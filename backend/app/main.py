@@ -25,10 +25,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize DB engine, Redis ARQ pool/progress store, Local Disk storage, and HTTP client."""
     settings: Settings = get_settings()
-    if not settings.admin_api_key.strip():
+    if not settings.jwt_secret_key.strip() and not settings.admin_api_key.strip():
         logger.warning(
-            "ADMIN_API_KEY is unset; management endpoints are unprotected. "
-            "Set ADMIN_API_KEY in .env before exposing beyond localhost."
+            "Neither JWT_SECRET_KEY nor ADMIN_API_KEY is set; "
+            "management endpoints are unprotected. "
+            "Set JWT_SECRET_KEY in .env before exposing beyond localhost."
         )
     engine, session_factory = create_engine_and_sessionmaker(settings)
     redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
