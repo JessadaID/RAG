@@ -100,6 +100,7 @@ def test_hybrid_rrf_sql_casts_weights_to_float() -> None:
     assert "CAST(:lexical_weight AS double precision)" in sql_text
     assert "CAST(:rrf_k + v.rank_vector AS double precision)" in sql_text
     assert "CAST(:rrf_k + t.rank_text AS double precision)" in sql_text
+    assert "WHERE d.status IN ('ready', 'reindexing')" in sql_text
 
 
 class _ContextRecordingEmbedding:

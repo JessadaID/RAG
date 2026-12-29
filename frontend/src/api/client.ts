@@ -9,6 +9,7 @@ import type {
   DashboardResponse,
   DocumentItem,
   DocumentPage,
+  DocumentPageUpdateItem,
   DocumentProgress,
   ModelSettings,
   RuntimeSettingsResponse,
@@ -168,6 +169,32 @@ export const api = {
     requestJson<DocumentProgress>(`/documents/${documentId}/progress`),
   getDocumentPages: (documentId: string) =>
     requestJson<DocumentPage[]>(`/documents/${documentId}/pages`),
+  updateDocumentPages: (documentId: string, pages: DocumentPageUpdateItem[]) =>
+    requestJson<{ document_id: string; job_id: string; status: string; filename: string }>(
+      `/documents/${documentId}/pages`,
+      { method: 'PUT', body: JSON.stringify({ pages }) }
+    ),
+  fetchDocumentPageImage: async (
+    documentId: string,
+    pageNumber: number,
+    signal?: AbortSignal
+  ): Promise<Blob> => {
+    const res = await fetch(`${API_BASE}/documents/${documentId}/pages/${pageNumber}/image`, {
+      headers: buildAdminHeaders(),
+      signal,
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const payload = (await res.json()) as { detail?: string };
+        if (payload.detail) detail = payload.detail;
+      } catch {
+        // ignore non-json error bodies
+      }
+      throw new ApiError(detail, res.status);
+    }
+    return res.blob();
+  },
   getDocumentDownloadUrl: (documentId: string) => `${API_BASE}/documents/${documentId}/download`,
   downloadDocument: (documentId: string, filename: string) =>
     downloadFile(`/documents/${documentId}/download`, filename),

@@ -1,35 +1,63 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
-import type { DocumentItem, DocumentPage } from '../types';
+import { useModal } from '../context/modalContext';
+import type { DocumentItem, DocumentPage, DocumentPageUpdateItem } from '../types';
 import { CloseIcon } from './Icons';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface OcrPreviewModalProps {
   document: DocumentItem | null;
   onClose: () => void;
+  onSaved?: () => void | Promise<void>;
 }
 
-export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({ document, onClose }) => {
+interface OcrEditorDialogProps {
+  document: DocumentItem;
+  onClose: () => void;
+  onSaved?: () => void | Promise<void>;
+}
+
+const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
+  document,
+  onClose,
+  onSaved,
+}) => {
+  const modal = useModal();
   const [pages, setPages] = useState<DocumentPage[]>([]);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [selectedPage, setSelectedPage] = useState<number>(1);
-  const [viewMode, setViewMode] = useState<'rendered' | 'raw'>('rendered');
-  const [loading, setLoading] = useState(false);
+  const [rightMode, setRightMode] = useState<'edit' | 'preview'>('edit');
+  const [showPdfPane, setShowPdfPane] = useState<boolean>(true);
+  const [zoomPdf, setZoomPdf] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
+  const [imageErrorState, setImageErrorState] = useState<{
+    page: number;
+    message: string;
+  } | null>(null);
+  const imageCacheRef = useRef<Map<number, string>>(new Map());
 
   useEffect(() => {
-    if (!document) return;
+    const cache = imageCacheRef.current;
+    return () => {
+      for (const url of cache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      cache.clear();
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
-    const docId = document.id;
-    Promise.resolve()
-      .then(() => {
-        if (cancelled) return;
-        setLoading(true);
-        setError(null);
-        return api.getDocumentPages(docId);
-      })
+    api
+      .getDocumentPages(document.id)
       .then((res) => {
-        if (cancelled || !res) return;
+        if (cancelled) return;
         setPages(res);
         setSelectedPage(res[0]?.page_number ?? 1);
       })
@@ -39,100 +67,267 @@ export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({ document, onCl
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [document]);
+  }, [document.id]);
 
   useEffect(() => {
-    if (!document) return;
+    if (!showPdfPane || pages.length === 0) return;
+    if (imageCacheRef.current.has(selectedPage)) return;
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    api
+      .fetchDocumentPageImage(document.id, selectedPage, controller.signal)
+      .then((blob) => {
+        if (cancelled) return;
+        const objectUrl = URL.createObjectURL(blob);
+        imageCacheRef.current.set(selectedPage, objectUrl);
+        setImageUrls((prev) => ({ ...prev, [selectedPage]: objectUrl }));
+        setImageErrorState((prev) => (prev?.page === selectedPage ? null : prev));
+      })
+      .catch((err: Error) => {
+        if (cancelled || err.name === 'AbortError') return;
+        setImageErrorState({
+          page: selectedPage,
+          message: err.message || 'ไม่สามารถโหลดภาพหน้า PDF ได้',
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [document.id, selectedPage, showPdfPane, pages.length]);
+
+  const activeImageUrl = imageUrls[selectedPage] ?? null;
+  const activeImageError =
+    !activeImageUrl && imageErrorState?.page === selectedPage
+      ? imageErrorState.message
+      : null;
+  const imageLoading =
+    showPdfPane && pages.length > 0 && !activeImageUrl && !activeImageError;
+
+  const dirtyPageNumbers = useMemo(() => {
+    const dirty = new Set<number>();
+    for (const p of pages) {
+      const draft = drafts[p.page_number];
+      if (draft !== undefined && draft !== p.markdown_content) {
+        dirty.add(p.page_number);
+      }
+    }
+    return dirty;
+  }, [pages, drafts]);
+
+  const hasAnyNonEmptyPage = useMemo(() => {
+    if (pages.length === 0) return false;
+    return pages.some((p) => {
+      const text = drafts[p.page_number] ?? p.markdown_content;
+      return text.trim().length > 0;
+    });
+  }, [pages, drafts]);
+
+  const handleRequestClose = useCallback(async () => {
+    if (saving) return;
+    if (dirtyPageNumbers.size > 0) {
+      const confirmed = await modal.confirm({
+        title: 'ละทิ้งการแก้ไขที่ยังไม่บันทึก?',
+        description: `คุณมีการแก้ไขค้างอยู่ ${dirtyPageNumbers.size} หน้า ต้องการปิดหน้าต่างโดยไม่บันทึกใช่หรือไม่?`,
+        confirmLabel: 'ปิดโดยไม่บันทึก',
+        cancelLabel: 'กลับไปแก้ไข',
+      });
+      if (!confirmed) return;
+    }
+    onClose();
+  }, [saving, dirtyPageNumbers.size, modal, onClose]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        void handleRequestClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [document, onClose]);
+  }, [handleRequestClose]);
 
-  if (!document) return null;
-
+  const isPendingReview = document.status === 'pending_review';
   const activePage = pages.find((p) => p.page_number === selectedPage) ?? pages[0];
+  const activeContent = activePage
+    ? (drafts[activePage.page_number] ?? activePage.markdown_content)
+    : '';
+  const canSave =
+    !loading &&
+    !saving &&
+    pages.length > 0 &&
+    hasAnyNonEmptyPage &&
+    (isPendingReview || dirtyPageNumbers.size > 0 || document.status === 'failed');
+
+  const handleSave = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setSaveError(null);
+    const changedPages: DocumentPageUpdateItem[] = [];
+    for (const pageNumber of dirtyPageNumbers) {
+      changedPages.push({
+        page_number: pageNumber,
+        markdown_content: drafts[pageNumber] ?? '',
+      });
+    }
+    try {
+      await api.updateDocumentPages(document.id, changedPages);
+      await onSaved?.();
+      onClose();
+    } catch (err) {
+      setSaveError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveLabel = saving
+    ? 'กำลังบันทึก...'
+    : isPendingReview
+      ? 'บันทึกและนำเข้า RAG'
+      : 'บันทึกและ Re-index';
 
   return createPortal(
     <div
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
-          onClose();
+          void handleRequestClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-modal-backdrop"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-modal-backdrop"
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`ผลสกัด OCR ของ ${document.filename}`}
-        className="w-full max-w-5xl h-[85vh] rounded-[24px] bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden animate-modal-in"
+        aria-label={`ตรวจสอบและแก้ไข ${document.filename}`}
+        className="w-full max-w-[95vw] xl:max-w-7xl h-[90vh] rounded-[24px] bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden animate-modal-in"
       >
-        <div className="h-16 px-5 border-b border-white/[0.08] flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-100 truncate">
+        {/* Header */}
+        <div className="min-h-16 px-5 py-2.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex flex-wrap items-center gap-2">
+            <div className="text-sm font-semibold text-slate-100 truncate max-w-xs sm:max-w-md">
               {document.filename}
             </div>
-
+            {isPendingReview && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-medium text-amber-300 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                รอตรวจสอบ
+              </span>
+            )}
+            {dirtyPageNumbers.size > 0 && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-400/35 text-[11px] font-medium text-blue-300 shrink-0 tabular-nums">
+                แก้ไขแล้ว {dirtyPageNumbers.size} หน้า
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowPdfPane((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-full border text-xs transition-colors cursor-pointer ${
+                showPdfPane
+                  ? 'bg-white/[0.10] border-white/[0.18] text-slate-100'
+                  : 'bg-white/[0.04] border-white/[0.10] text-slate-300 hover:text-white'
+              }`}
+            >
+              {showPdfPane ? 'ซ่อน PDF' : 'แสดง PDF'}
+            </button>
+
             <div className="flex rounded-full bg-[#0f1116]/80 border border-white/[0.10] p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => setViewMode('rendered')}
-                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${viewMode === 'rendered'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white'
-                  }`}
+                onClick={() => setRightMode('edit')}
+                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                  rightMode === 'edit'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
               >
-                แสดงผล Markdown
+                แก้ไข Markdown
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('raw')}
-                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${viewMode === 'raw'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white'
-                  }`}
+                onClick={() => setRightMode('preview')}
+                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                  rightMode === 'preview'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
               >
-                โค้ดดิบ Raw
+                พรีวิว Markdown
               </button>
             </div>
+
             <button
               type="button"
-              onClick={onClose}
-              aria-label="ปิดหน้าต่างพรีวิว"
-              className="p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
+              onClick={() => void handleSave()}
+              disabled={!canSave}
+              className={`px-4 py-1.5 rounded-full text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                isPendingReview
+                  ? 'bg-emerald-600 hover:bg-emerald-500'
+                  : 'bg-blue-600 hover:bg-blue-500'
+              }`}
+            >
+              {saveLabel}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleRequestClose()}
+              disabled={saving}
+              aria-label="ปิดหน้าต่างตรวจสอบและแก้ไข"
+              className="p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer"
             >
               <CloseIcon className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {(saveError || (!loading && pages.length > 0 && !hasAnyNonEmptyPage)) && (
+          <div className="px-5 py-2 border-b border-red-500/25 bg-red-500/10 text-xs text-red-200">
+            {saveError || 'เอกสารต้องมีข้อความที่ไม่ว่างอย่างน้อย 1 หน้าจึงจะบันทึกได้'}
+          </div>
+        )}
+
+        {/* 3-Column Body */}
         <div className="flex-1 min-h-0 flex">
-          <div className="w-52 shrink-0 border-r border-white/[0.08] overflow-y-auto p-2.5 space-y-1 bg-[#0f1116]/70">
+          {/* Left: Page List */}
+          <div className="w-44 lg:w-48 shrink-0 border-r border-white/[0.08] overflow-y-auto p-2.5 space-y-1 bg-[#0f1116]/70">
             {pages.map((p) => {
               const selected = p.page_number === selectedPage;
+              const isDirty = dirtyPageNumbers.has(p.page_number);
+              const charCount = (drafts[p.page_number] ?? p.markdown_content).length;
               return (
                 <button
                   key={p.page_number}
                   type="button"
                   onClick={() => setSelectedPage(p.page_number)}
-                  className={`w-full text-left px-3 py-2.5 rounded-2xl text-xs border transition-colors cursor-pointer ${selected
-                    ? 'bg-white/[0.09] border-emerald-400/30 text-white'
-                    : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
-                    }`}
+                  className={`w-full text-left px-3 py-2.5 rounded-2xl text-xs border transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-white/[0.09] border-emerald-400/30 text-white'
+                      : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                  }`}
                 >
-                  <div className="font-medium">หน้า {p.page_number}</div>
+                  <div className="font-medium flex items-center justify-between gap-1.5">
+                    <span>หน้า {p.page_number}</span>
+                    {isDirty && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                        title="แก้ไขแล้วยังไม่บันทึก"
+                      />
+                    )}
+                  </div>
                   <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-1">
-                    <span className="tabular-nums">{p.char_count} ตัวอักษร</span>
+                    <span className="tabular-nums">{charCount} ตัวอักษร</span>
                     {p.has_tables && (
                       <span className="px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 text-[10px]">
                         ตาราง
@@ -149,29 +344,79 @@ export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({ document, onCl
             })}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 bg-[#0f0f0f]">
+          {/* Middle: PDF Page Image */}
+          {showPdfPane && (
+            <div className="hidden md:flex flex-1 min-w-0 flex-col border-r border-white/[0.08] bg-[#0b0d11]">
+              <div className="h-10 px-4 border-b border-white/[0.06] flex items-center justify-between text-xs text-slate-400 shrink-0">
+                <span>หน้า PDF ต้นฉบับ (หน้า {selectedPage})</span>
+                <button
+                  type="button"
+                  onClick={() => setZoomPdf((prev) => !prev)}
+                  className="px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-slate-200 transition-colors cursor-pointer"
+                >
+                  {zoomPdf ? 'พอดีกรอบ' : 'ขยาย'}
+                </button>
+              </div>
+              <div className="flex-1 overflow-auto p-4 flex items-start justify-center">
+                {imageLoading && (
+                  <div className="text-xs text-slate-400 py-10">กำลังเรนเดอร์หน้า PDF...</div>
+                )}
+                {activeImageError && (
+                  <div className="text-xs text-red-400 py-10">{activeImageError}</div>
+                )}
+                {!imageLoading && !activeImageError && activeImageUrl && (
+                  <img
+                    src={activeImageUrl}
+                    alt={`หน้า ${selectedPage} ของ ${document.filename}`}
+                    className={
+                      zoomPdf
+                        ? 'max-w-none w-[150%] rounded-lg shadow-lg bg-white'
+                        : 'max-w-full max-h-full object-contain rounded-lg shadow-lg bg-white'
+                    }
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Right: Markdown Editor / Preview */}
+          <div className="flex-1 min-w-0 flex flex-col bg-[#0f0f0f]">
             {loading && (
-              <div className="text-sm text-slate-400">กำลังโหลดข้อมูล OCR รายหน้า...</div>
+              <div className="p-6 text-sm text-slate-400">กำลังโหลดข้อมูล OCR รายหน้า...</div>
             )}
-            {error && <div className="text-sm text-red-400">{error}</div>}
+            {error && <div className="p-6 text-sm text-red-400">{error}</div>}
             {!loading && !error && activePage && (
               <>
-                <div className="mb-4 pb-2.5 border-b border-white/[0.08] flex items-center justify-between text-xs text-slate-400">
+                <div className="h-10 px-4 border-b border-white/[0.08] flex items-center justify-between text-xs text-slate-400 shrink-0">
                   <span>
-                    หน้า {activePage.page_number} • {activePage.char_count} ตัวอักษร
+                    หน้า {activePage.page_number} • {activeContent.length} ตัวอักษร
+                    {dirtyPageNumbers.has(activePage.page_number) && (
+                      <span className="ml-2 text-amber-300">(แก้ไขแล้ว)</span>
+                    )}
                   </span>
                   <span className="tabular-nums">
                     เวลา OCR: {activePage.ocr_duration_ms} ms
                   </span>
                 </div>
-                {viewMode === 'rendered' ? (
-                  <MarkdownRenderer
-                    content={activePage.markdown_content || '_หน้าว่าง_'}
+                {rightMode === 'edit' ? (
+                  <textarea
+                    value={activeContent}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [activePage.page_number]: nextValue,
+                      }));
+                    }}
+                    spellCheck={false}
+                    aria-label={`แก้ไข Markdown หน้า ${activePage.page_number}`}
+                    placeholder="พิมพ์หรือแก้ไขข้อความ Markdown ของหน้านี้..."
+                    className="flex-1 w-full resize-none bg-[#111318] text-slate-100 font-mono text-xs leading-relaxed p-4 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-blue-500/40"
                   />
                 ) : (
-                  <pre className="whitespace-pre-wrap font-mono text-xs text-slate-300 bg-[#171a21]/80 border border-white/[0.08] rounded-2xl p-4">
-                    {activePage.markdown_content || '(ไม่มีข้อความ)'}
-                  </pre>
+                  <div className="flex-1 overflow-y-auto p-6">
+                    <MarkdownRenderer content={activeContent || '_หน้าว่าง_'} />
+                  </div>
                 )}
               </>
             )}
@@ -180,5 +425,21 @@ export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({ document, onCl
       </div>
     </div>,
     window.document.body
+  );
+};
+
+export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({
+  document,
+  onClose,
+  onSaved,
+}) => {
+  if (!document) return null;
+  return (
+    <OcrEditorDialog
+      key={document.id}
+      document={document}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
   );
 };

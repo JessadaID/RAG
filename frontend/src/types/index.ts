@@ -30,7 +30,7 @@ export interface DocumentItem {
   filename: string;
   sha256_hash: string;
   file_size_bytes: number;
-  status: 'queued' | 'processing' | 'ready' | 'failed' | string;
+  status: 'queued' | 'processing' | 'pending_review' | 'reindexing' | 'ready' | 'failed' | string;
   ocr_engine: string;
   page_count: number;
   chunk_count: number;
@@ -58,6 +58,11 @@ export interface DocumentPage {
   has_tables: boolean;
   has_math: boolean;
   ocr_duration_ms: number;
+}
+
+export interface DocumentPageUpdateItem {
+  page_number: number;
+  markdown_content: string;
 }
 
 export interface CitationItem {

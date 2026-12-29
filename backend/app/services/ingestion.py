@@ -82,6 +82,7 @@ class IngestionService:
         pages: list[tuple[int, str]],
         parent_drafts: list[ParentChunkDraft],
         job_id: str | None,
+        progress_status: str = "processing",
     ) -> dict[int, str]:
         """Run concurrent Anthropic Contextual Retrieval enrichment for all child chunks."""
         if isinstance(self.contextualizer, DisabledContextualizer):
@@ -101,11 +102,11 @@ class IngestionService:
 
         await self._report_progress(
             job_id,
-            "processing",
+            progress_status,
             "contextualizing",
             current_page=len(pages),
             total_pages=len(pages),
-            percent=83,
+            percent=15,
             message=f"Contextualizing 0/{total} chunks",
         )
 
@@ -139,14 +140,14 @@ class IngestionService:
 
             completed += 1
             if completed == total or completed % 5 == 0:
-                pct = 83 + int((completed / total) * 6)
+                pct = 15 + int((completed / total) * 60)
                 await self._report_progress(
                     job_id,
-                    "processing",
+                    progress_status,
                     "contextualizing",
                     current_page=len(pages),
                     total_pages=len(pages),
-                    percent=min(89, pct),
+                    percent=min(75, pct),
                     message=f"Contextualizing {completed}/{total} chunks",
                 )
 
@@ -160,27 +161,31 @@ class IngestionService:
         collection: Collection,
         pages: list[tuple[int, str]],
         job_id: str | None,
+        progress_status: str = "processing",
     ) -> int:
         await self._report_progress(
             job_id,
-            "processing",
+            progress_status,
             "chunking",
             current_page=len(pages),
             total_pages=len(pages),
-            percent=82,
+            percent=10,
             message="Splitting Markdown into structure-aware parent/child chunks",
         )
         chunker = self._chunker_for_collection(collection)
         parent_drafts = chunker.chunk_pages(document.filename, pages)
 
-        await session.execute(delete(ChildChunk).where(ChildChunk.document_id == document.id))
-        await session.execute(delete(ParentChunk).where(ParentChunk.document_id == document.id))
-
         if not parent_drafts:
+            await session.execute(delete(ChildChunk).where(ChildChunk.document_id == document.id))
+            await session.execute(delete(ParentChunk).where(ParentChunk.document_id == document.id))
             return 0
 
         context_summaries = await self._enrich_chunks_with_context(
-            document, pages, parent_drafts, job_id
+            document,
+            pages,
+            parent_drafts,
+            job_id,
+            progress_status=progress_status,
         )
 
         all_child_texts = [
@@ -188,14 +193,18 @@ class IngestionService:
         ]
         await self._report_progress(
             job_id,
-            "processing",
+            progress_status,
             "embedding",
             current_page=len(pages),
             total_pages=len(pages),
-            percent=90,
+            percent=80,
             message=f"Embedding {len(all_child_texts)} chunks with BAAI/bge-m3",
         )
         embeddings = await self.embedding_provider.embed_texts(all_child_texts)
+
+        # Swap old chunks only after slow contextualize/embed I/O succeeds for zero-downtime.
+        await session.execute(delete(ChildChunk).where(ChildChunk.document_id == document.id))
+        await session.execute(delete(ParentChunk).where(ParentChunk.document_id == document.id))
 
         embed_cursor = 0
         total_children = 0
@@ -251,7 +260,7 @@ class IngestionService:
         document_id: UUID,
         job_id: str | None = None,
     ) -> Document:
-        """Run full OpenThai 2.1 OCR -> Disk/DB Pages -> Chunk -> Embed -> pgvector pipeline."""
+        """Run OpenThai 2.1 OCR -> Disk/DB Pages and pause at pending_review before indexing."""
         doc = await session.get(Document, document_id)
         if doc is None:
             raise NotFoundError(f"Document {document_id} not found.")
@@ -280,7 +289,7 @@ class IngestionService:
                 self.storage.save_page_markdown(
                     doc.collection_id, doc.id, page_num, result.markdown_content
                 )
-                pct = min(80, max(5, int((page_num / max(1, total_pages)) * 80)))
+                pct = min(95, max(5, int((page_num / max(1, total_pages)) * 95)))
                 await self._report_progress(
                     job_id,
                     "processing",
@@ -311,21 +320,20 @@ class IngestionService:
 
             self.storage.save_full_markdown(doc.collection_id, doc.id, pages_tuples)
 
-            chunk_count = await self._persist_chunks(session, doc, collection, pages_tuples, job_id)
             doc.page_count = len(ocr_pages)
-            doc.chunk_count = chunk_count
-            doc.status = "ready"
+            doc.chunk_count = 0
+            doc.status = "pending_review"
             doc.error_message = None
             await session.commit()
 
             await self._report_progress(
                 job_id,
-                "ready",
-                "complete",
+                "pending_review",
+                "pending_review",
                 current_page=len(ocr_pages),
                 total_pages=len(ocr_pages),
                 percent=100,
-                message=f"Completed {len(ocr_pages)} pages, {chunk_count} chunks",
+                message=f"OCR completed ({len(ocr_pages)} pages) — awaiting review",
             )
             return doc
         except Exception as exc:
@@ -368,13 +376,21 @@ class IngestionService:
         if not page_rows:
             return await self.ingest_document(session, document_id, job_id)
 
-        doc.status = "processing"
+        active_status = "reindexing" if doc.status == "reindexing" else "processing"
+        doc.status = active_status
         doc.error_message = None
         await session.commit()
 
         try:
             pages_tuples = [(row.page_number, row.markdown_content) for row in page_rows]
-            chunk_count = await self._persist_chunks(session, doc, collection, pages_tuples, job_id)
+            chunk_count = await self._persist_chunks(
+                session,
+                doc,
+                collection,
+                pages_tuples,
+                job_id,
+                progress_status=active_status,
+            )
             doc.chunk_count = chunk_count
             doc.status = "ready"
             doc.error_message = None

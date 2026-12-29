@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DocumentResponse(BaseModel):
@@ -55,3 +55,16 @@ class DocumentPageResponse(BaseModel):
     has_tables: bool
     has_math: bool
     ocr_duration_ms: int
+
+
+class DocumentPageUpdateItem(BaseModel):
+    """Single edited Markdown page payload."""
+
+    page_number: int = Field(..., ge=1)
+    markdown_content: str
+
+
+class DocumentPagesUpdateRequest(BaseModel):
+    """Batch Markdown page update payload triggering immediate indexing/re-indexing."""
+
+    pages: list[DocumentPageUpdateItem] = Field(default_factory=list)

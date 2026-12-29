@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ _CODE_FENCE_RE = re.compile(
 _HTML_TABLE_RE = re.compile(r"<table\b", re.IGNORECASE)
 _GFM_TABLE_RE = re.compile(r"^\|.+\|\s*$\n^\|[\s:|-]+\|\s*$", re.MULTILINE)
 _MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
+_PDFIUM_LOCK = threading.Lock()
 
 
 class _RetryableOCRError(Exception):
@@ -51,6 +53,40 @@ def detect_markdown_features(markdown: str) -> tuple[bool, bool]:
     has_tables = bool(_HTML_TABLE_RE.search(markdown) or _GFM_TABLE_RE.search(markdown))
     has_math = bool(_MATH_RE.search(markdown))
     return has_tables, has_math
+
+
+def render_pdf_page_to_jpeg_bytes(
+    pdf_path: Path,
+    page_index: int,
+    dpi: int = 150,
+    max_side: int = 1600,
+    quality: int = 85,
+) -> bytes:
+    """Render a single 0-indexed PDF page to JPEG bytes on demand without writing to disk."""
+    with _PDFIUM_LOCK:
+        pdf_doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            if page_index < 0 or page_index >= len(pdf_doc):
+                raise IndexError(f"Page index {page_index} out of range.")
+            page = pdf_doc[page_index]
+            try:
+                bitmap = page.render(scale=dpi / 72.0)
+                pil_image: Image.Image = bitmap.to_pil().convert("RGB")
+                width, height = pil_image.size
+                longest = max(width, height)
+                if longest > max_side:
+                    ratio = max_side / float(longest)
+                    pil_image = pil_image.resize(
+                        (max(1, int(width * ratio)), max(1, int(height * ratio))),
+                        Image.Resampling.LANCZOS,
+                    )
+                buffer = io.BytesIO()
+                pil_image.save(buffer, format="JPEG", quality=quality, optimize=True)
+                return buffer.getvalue()
+            finally:
+                page.close()
+        finally:
+            pdf_doc.close()
 
 
 def render_pdf_page_to_data_uri(

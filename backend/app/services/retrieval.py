@@ -102,7 +102,7 @@ HYBRID_RRF_SQL = text(
     JOIN child_chunks c ON c.id = f.child_id
     JOIN parent_chunks p ON p.id = c.parent_id
     JOIN documents d ON d.id = c.document_id
-    WHERE d.status = 'ready'
+    WHERE d.status IN ('ready', 'reindexing')
     ORDER BY f.rrf_score DESC
     LIMIT :candidate_limit;
     """

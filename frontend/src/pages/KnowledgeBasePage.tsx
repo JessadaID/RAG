@@ -4,7 +4,7 @@ import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CollectionSelector } from '../components/CollectionSelector';
 import {
   DownloadIcon,
-  EyeIcon,
+  EditIcon,
   FileIcon,
   PlusIcon,
   RefreshIcon,
@@ -18,7 +18,7 @@ import type { Collection, DocumentItem, DocumentProgress } from '../types';
 const POLL_INTERVAL_MS = 1500;
 const MIN_PROGRESS_PERCENT = 5;
 const BYTES_PER_KB = 1024;
-const ACTIVE_STATUSES = new Set(['queued', 'processing']);
+const ACTIVE_STATUSES = new Set(['queued', 'processing', 'reindexing']);
 
 interface KnowledgeBasePageProps {
   collections: Collection[];
@@ -36,7 +36,11 @@ const DocumentStatusCell: React.FC<{
     const barWidth = Math.max(percent, MIN_PROGRESS_PERCENT);
     const label =
       progress?.message ||
-      (doc.status === 'queued' ? 'อยู่ในคิวประมวลผล' : 'กำลังประมวลผล');
+      (doc.status === 'reindexing'
+        ? 'กำลัง Re-index (ใช้งานเวอร์ชันเดิมได้อยู่)'
+        : doc.status === 'queued'
+          ? 'อยู่ในคิวประมวลผล'
+          : 'กำลังประมวลผล');
 
     return (
       <div className="w-48 space-y-1.5">
@@ -51,6 +55,18 @@ const DocumentStatusCell: React.FC<{
           />
         </div>
       </div>
+    );
+  }
+
+  if (doc.status === 'pending_review') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/12 border border-amber-400/30 text-[11px] font-medium text-amber-300">
+        <span
+          aria-hidden="true"
+          className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+        />
+        <span>รอตรวจสอบ</span>
+      </span>
     );
   }
 
@@ -119,23 +135,29 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
           <button
             type="button"
             onClick={() => onPreview(doc)}
-            disabled={doc.page_count === 0}
-            className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
-            title="ดูผลสกัด OCR Markdown"
-          >
-            <EyeIcon className="w-3.5 h-3.5" />
-            <span>ดู OCR</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onReindex(doc.id)}
             disabled={isActive || doc.page_count === 0}
-            className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
-            title="แบ่ง Chunk และสร้าง Vector Index ใหม่จาก Markdown ที่บันทึกไว้"
+            className={`px-2.5 py-1 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              doc.status === 'pending_review'
+                ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200 font-medium'
+                : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.09] text-slate-200'
+            }`}
+            title="ตรวจสอบและแก้ไข Markdown เทียบภาพ PDF ต้นฉบับ"
           >
-            <RefreshIcon className="w-3.5 h-3.5" />
-            <span>Re-index</span>
+            <EditIcon className="w-3.5 h-3.5" />
+            <span>ตรวจสอบ / แก้ไข</span>
           </button>
+          {doc.status !== 'pending_review' && (
+            <button
+              type="button"
+              onClick={() => onReindex(doc.id)}
+              disabled={isActive || doc.page_count === 0}
+              className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+              title="แบ่ง Chunk และสร้าง Vector Index ใหม่จาก Markdown ที่บันทึกไว้"
+            >
+              <RefreshIcon className="w-3.5 h-3.5" />
+              <span>Re-index</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void api.downloadDocument(doc.id, doc.filename)}
@@ -214,7 +236,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
           try {
             const p = await api.getDocumentProgress(doc.id);
             nextProgress[doc.id] = p;
-            if (p.status === 'ready' || p.status === 'failed') {
+            if (p.status === 'ready' || p.status === 'failed' || p.status === 'pending_review') {
               needsReload = true;
             }
           } catch {
@@ -464,7 +486,14 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
         </div>
       </AuroraPageShell>
 
-      <OcrPreviewModal document={previewDoc} onClose={() => setPreviewDoc(null)} />
+      <OcrPreviewModal
+        document={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+        onSaved={async () => {
+          await loadDocuments();
+          await onRefreshCollections();
+        }}
+      />
     </>
   );
 };
