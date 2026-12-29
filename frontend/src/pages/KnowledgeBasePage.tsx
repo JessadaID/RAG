@@ -139,7 +139,7 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
             onClick={() => onPreview(doc)}
             disabled={isActive || doc.page_count === 0}
             className={cn(
-              'px-2.5 py-1 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors cursor-pointer',
+              'p-1.5 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors cursor-pointer',
               doc.status === 'pending_review'
                 ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200 font-medium'
                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.09] text-slate-200',
@@ -148,7 +148,6 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
             title="ตรวจสอบและแก้ไข Markdown เทียบภาพ PDF ต้นฉบับ"
           >
             <EditIcon className="w-3.5 h-3.5" />
-            <span>ตรวจสอบ / แก้ไข</span>
           </button>
           {doc.status !== 'pending_review' && (
             <button
@@ -156,13 +155,12 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
               onClick={() => onReindex(doc.id)}
               disabled={isActive || doc.page_count === 0}
               className={cn(
-                'px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer',
+                'p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer',
                 FOCUS_RING
               )}
               title="แบ่ง Chunk และสร้าง Vector Index ใหม่จาก Markdown ที่บันทึกไว้"
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>Re-index</span>
             </button>
           )}
           <button
