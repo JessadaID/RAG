@@ -29,6 +29,7 @@ export interface AnalyticsQueryParams {
   branch?: string;
   collection_id?: string;
   source?: string;
+  tz_offset_minutes?: number;
 }
 
 const ADMIN_KEY_STORAGE_KEY = 'rag_admin_api_key';
@@ -70,6 +71,9 @@ function buildAnalyticsSearchParams(params: AnalyticsQueryParams): string {
   if (params.branch) qs.set('branch', params.branch);
   if (params.collection_id) qs.set('collection_id', params.collection_id);
   if (params.source) qs.set('source', params.source);
+  if (params.tz_offset_minutes !== undefined) {
+    qs.set('tz_offset_minutes', String(params.tz_offset_minutes));
+  }
   const str = qs.toString();
   return str ? `?${str}` : '';
 }

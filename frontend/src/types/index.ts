@@ -331,6 +331,7 @@ export interface DashboardFilterOptions {
 export interface DashboardResponse {
   date_from: string;
   date_to: string;
+  trend_granularity?: 'day' | 'hour';
   summary: DashboardSummary;
   daily_trend: DailyTrendPoint[];
   by_system: SystemUsageItem[];

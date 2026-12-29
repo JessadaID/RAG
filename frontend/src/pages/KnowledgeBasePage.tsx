@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CollectionSelector } from '../components/CollectionSelector';
 import {
+  CloseIcon,
   DownloadIcon,
   EditIcon,
   FileIcon,
@@ -15,7 +18,7 @@ import { OcrPreviewModal } from '../components/OcrPreviewModal';
 import { AlertBanner } from '../components/ui/AlertBanner';
 import { useModal } from '../context/modalContext';
 import type { Collection, DocumentItem, DocumentProgress } from '../types';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { APPLE_SPRING_POPOVER, FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 
 const POLL_INTERVAL_MS = 1500;
 const MIN_PROGRESS_PERCENT = 5;
@@ -35,7 +38,7 @@ const DocumentStatusCell: React.FC<{
 }> = ({ doc, progress }) => {
   if (ACTIVE_STATUSES.has(doc.status)) {
     const percent = progress?.percent ?? 0;
-    const barWidth = Math.max(percent, MIN_PROGRESS_PERCENT);
+    const scale = Math.max(percent, MIN_PROGRESS_PERCENT) / 100;
     const label =
       progress?.message ||
       (doc.status === 'reindexing'
@@ -52,8 +55,8 @@ const DocumentStatusCell: React.FC<{
         </div>
         <div className="h-1.5 bg-white/[0.08] rounded-full overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-[width] duration-300 motion-reduce:transition-none"
-            style={{ width: `${barWidth}%` }}
+            className="h-full w-full origin-left rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-transform duration-300 motion-reduce:transition-none"
+            style={{ transform: `scaleX(${scale})` }}
           />
         </div>
       </div>
@@ -62,11 +65,8 @@ const DocumentStatusCell: React.FC<{
 
   if (doc.status === 'pending_review') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/12 border border-amber-400/30 text-[11px] font-medium text-amber-300">
-        <span
-          aria-hidden="true"
-          className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]"
-        />
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/12 text-[11px] font-medium text-amber-300">
+        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400" />
         <span>รอตรวจสอบ</span>
       </span>
     );
@@ -74,11 +74,8 @@ const DocumentStatusCell: React.FC<{
 
   if (doc.status === 'ready') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-400/30 text-[11px] font-medium text-emerald-300">
-        <span
-          aria-hidden="true"
-          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-        />
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/12 text-[11px] font-medium text-emerald-300">
+        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
         <span>พร้อมใช้งาน</span>
       </span>
     );
@@ -86,13 +83,10 @@ const DocumentStatusCell: React.FC<{
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/12 border border-red-400/30 text-[11px] font-medium text-red-300"
+      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/12 text-[11px] font-medium text-red-300"
       title={doc.error_message ?? ''}
     >
-      <span
-        aria-hidden="true"
-        className="w-1.5 h-1.5 rounded-full bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.75)]"
-      />
+      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-red-400" />
       <span>ล้มเหลว</span>
     </span>
   );
@@ -118,34 +112,36 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
 
   return (
     <tr className="hover:bg-white/[0.03] transition-colors">
-      <td className="px-5 py-3.5 text-slate-100 font-medium">
+      <td className="px-5 py-3 text-slate-100 font-medium">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-full bg-white/[0.06] border border-white/[0.08] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-full bg-white/[0.06] flex items-center justify-center shrink-0">
             <FileIcon className="w-3.5 h-3.5 text-emerald-300" />
           </div>
           <span className="truncate max-w-xs">{doc.filename}</span>
         </div>
       </td>
-      <td className="px-4 py-3.5">
+      <td className="px-4 py-3">
         <DocumentStatusCell doc={doc} progress={progress} />
       </td>
-      <td className="px-4 py-3.5 text-slate-300 tabular-nums">{doc.page_count}</td>
-      <td className="px-4 py-3.5 text-slate-300 tabular-nums">{doc.chunk_count}</td>
-      <td className="px-4 py-3.5 text-slate-400 tabular-nums">{sizeKb} KB</td>
-      <td className="px-5 py-3.5 text-right">
-        <div className="inline-flex items-center gap-1.5">
+      <td className="px-4 py-3 text-slate-300 tabular-nums">{doc.page_count}</td>
+      <td className="px-4 py-3 text-slate-300 tabular-nums">{doc.chunk_count}</td>
+      <td className="px-4 py-3 text-slate-400 tabular-nums">{sizeKb} KB</td>
+      <td className="px-5 py-3 text-right">
+        <div className="inline-flex items-center gap-1">
           <button
             type="button"
             onClick={() => onPreview(doc)}
             disabled={isActive || doc.page_count === 0}
             className={cn(
-              'p-1.5 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors cursor-pointer',
+              'p-1.5 rounded-full disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer',
               doc.status === 'pending_review'
-                ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200 font-medium'
-                : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.09] text-slate-200',
+                ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                : 'text-slate-300 hover:text-white hover:bg-white/[0.08]',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
             title="ตรวจสอบและแก้ไข Markdown เทียบภาพ PDF ต้นฉบับ"
+            aria-label={`ตรวจสอบ ${doc.filename}`}
           >
             <EditIcon className="w-3.5 h-3.5" />
           </button>
@@ -155,10 +151,12 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
               onClick={() => onReindex(doc.id)}
               disabled={isActive || doc.page_count === 0}
               className={cn(
-                'p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer',
+                'p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer',
+                PRESS_FEEDBACK,
                 FOCUS_RING
               )}
-              title="แบ่ง Chunk และสร้าง Vector Index ใหม่จาก Markdown ที่บันทึกไว้"
+              title="แบ่ง Chunk และสร้าง Vector Index ใหม่"
+              aria-label={`Re-index ${doc.filename}`}
             >
               <RefreshIcon className="w-3.5 h-3.5" />
             </button>
@@ -167,7 +165,8 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
             type="button"
             onClick={() => void api.downloadDocument(doc.id, doc.filename)}
             className={cn(
-              'p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-slate-200 transition-colors cursor-pointer',
+              'p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/[0.08] cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
             title="ดาวน์โหลดไฟล์ PDF ต้นฉบับ"
@@ -179,7 +178,8 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
             type="button"
             onClick={() => onDelete(doc)}
             className={cn(
-              'p-1.5 rounded-full bg-white/[0.06] hover:bg-red-500/20 border border-white/[0.09] hover:border-red-500/35 text-slate-300 hover:text-red-200 transition-colors cursor-pointer',
+              'p-1.5 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/12 cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
             title="ลบเอกสาร"
@@ -200,8 +200,10 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   onRefreshCollections,
 }) => {
   const modal = useModal();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, DocumentProgress>>({});
+  const [createColOpen, setCreateColOpen] = useState(false);
   const [newColName, setNewColName] = useState('');
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -233,6 +235,18 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
       cancelled = true;
     };
   }, [activeCollectionId]);
+
+  useEffect(() => {
+    if (!createColOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setCreateColOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [createColOpen]);
 
   // Poll progress for queued/processing documents
   useEffect(() => {
@@ -273,6 +287,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
     try {
       const created = await api.createCollection({ name });
       setNewColName('');
+      setCreateColOpen(false);
       await onRefreshCollections();
       onSelectCollection(created.id);
     } catch (err) {
@@ -312,6 +327,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
       setError((err as Error).message);
     } finally {
       setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -348,45 +364,12 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
   return (
     <>
       <AuroraPageShell maxWidthClass="max-w-6xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+        {/* Compact Unified Header & Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 relative z-20">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold tracking-tight text-slate-100 drop-shadow-[0_2px_16px_rgba(16,185,129,0.14)]">
               ฐานความรู้
             </h1>
-
-          </div>
-          <form onSubmit={handleCreateCollection} className="flex items-center gap-2">
-            <label htmlFor="new-collection-name" className="sr-only">
-              ชื่อชุดข้อมูลใหม่
-            </label>
-            <input
-              id="new-collection-name"
-              name="collection_name"
-              type="text"
-              autoComplete="off"
-              value={newColName}
-              onChange={(e) => setNewColName(e.target.value)}
-              placeholder="ชื่อชุดข้อมูลใหม่…"
-              className="aurora-input rounded-full px-4 py-2 text-xs placeholder-slate-500 w-48 sm:w-56"
-            />
-            <button
-              type="submit"
-              disabled={!newColName.trim()}
-              className={cn(
-                'px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
-                FOCUS_RING
-              )}
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              <span>สร้างชุดข้อมูล</span>
-            </button>
-          </form>
-        </div>
-
-        {/* Collection selector bar */}
-        <div className="aurora-glass-card rounded-[20px] p-4 flex flex-wrap items-center justify-between gap-3 relative z-20">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-slate-400">ชุดข้อมูลที่ใช้งาน:</span>
             <CollectionSelector
               collections={collections}
               activeCollectionId={activeCollectionId}
@@ -395,28 +378,65 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
               placement="bottom"
               align="left"
             />
-            {activeCollection && (
-              <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] text-slate-300 tabular-nums">
-                {activeCollection.document_count} เอกสาร
-              </span>
+            {activeCollection && activeCollection.slug !== 'general' && (
+              <button
+                type="button"
+                onClick={handleDeleteCollection}
+                title={`ลบชุดข้อมูล ${activeCollection.name}`}
+                aria-label={`ลบชุดข้อมูล ${activeCollection.name}`}
+                className={cn(
+                  'p-2 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/12 cursor-pointer',
+                  PRESS_FEEDBACK,
+                  FOCUS_RING
+                )}
+              >
+                <TrashIcon className="w-4 h-4" />
+              </button>
             )}
           </div>
-          {activeCollection && activeCollection.slug !== 'general' && (
+
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleDeleteCollection}
+              onClick={() => {
+                setNewColName('');
+                setCreateColOpen(true);
+              }}
               className={cn(
-                'px-3.5 py-1.5 rounded-full border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                'px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer',
+                PRESS_FEEDBACK,
                 FOCUS_RING
               )}
             >
-              <TrashIcon className="w-3.5 h-3.5" />
-              <span>ลบชุดข้อมูล</span>
+              <PlusIcon className="w-3.5 h-3.5" />
+              <span>ชุดข้อมูลใหม่</span>
             </button>
-          )}
+            <button
+              type="button"
+              disabled={!activeCollectionId || uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className={cn(
+                'px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-45 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer',
+                PRESS_FEEDBACK,
+                FOCUS_RING
+              )}
+            >
+              <UploadIcon className="w-3.5 h-3.5" />
+              <span>{uploading ? 'กำลังอัปโหลด…' : 'อัปโหลด PDF'}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              name="pdf_files"
+              accept=".pdf,application/pdf"
+              multiple
+              className="sr-only"
+              onChange={(e) => void handleUploadFiles(e.target.files)}
+            />
+          </div>
         </div>
 
-        {/* Drag & Drop PDF Upload */}
+        {/* Slim 1-row Drag & Drop Strip */}
         <label
           onDragOver={(e) => {
             e.preventDefault();
@@ -426,47 +446,44 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            handleUploadFiles(e.dataTransfer.files);
+            void handleUploadFiles(e.dataTransfer.files);
           }}
-          className={`aurora-glass-card block border-2 border-dashed rounded-[24px] p-8 text-center cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-emerald-400/60 focus-within:border-emerald-400/50 ${dragOver
-            ? 'border-emerald-400/60 bg-emerald-500/[0.07] shadow-[0_0_32px_rgba(16,185,129,0.14)]'
-            : 'border-white/[0.14] hover:border-emerald-400/40 hover:bg-white/[0.03]'
-            }`}
+          className={cn(
+            'flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-dashed px-4 py-3 text-xs cursor-pointer transition-colors',
+            dragOver
+              ? 'border-emerald-400/70 bg-emerald-500/10 text-emerald-200'
+              : 'border-white/[0.12] bg-white/[0.02] hover:bg-white/[0.04] hover:border-emerald-400/35 text-slate-400'
+          )}
         >
+          <UploadIcon className="w-4 h-4 text-emerald-300 shrink-0" />
+          <span>
+            {uploading
+              ? 'กำลังอัปโหลดไฟล์ PDF เข้าคิวประมวลผล…'
+              : 'ลากไฟล์ PDF มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์ (สูงสุด 50 MB)'}
+          </span>
           <input
             type="file"
-            name="pdf_files"
             accept=".pdf,application/pdf"
             multiple
             className="sr-only"
-            onChange={(e) => handleUploadFiles(e.target.files)}
+            onChange={(e) => void handleUploadFiles(e.target.files)}
           />
-          <div className="w-12 h-12 rounded-full bg-white/[0.06] border border-white/[0.10] mx-auto mb-3 flex items-center justify-center">
-            <UploadIcon className="w-5 h-5 text-emerald-300" />
-          </div>
-          <div className="text-sm font-medium text-slate-100">
-            {uploading
-              ? 'กำลังอัปโหลดไฟล์ PDF เข้าสู่คิวประมวลผล ARQ…'
-              : 'ลากไฟล์ PDF มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์'}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">
-            ประมวลผลแบบอะซิงโครนัส (ขนาดไม่เกิน 50&nbsp;MB ต่อไฟล์)
-          </div>
         </label>
 
         {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
         {/* Document List Table */}
-        <div className="aurora-glass-card rounded-[24px] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-100 tabular-nums">
+        <div className="aurora-glass-card rounded-[22px] overflow-hidden">
+          <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider tabular-nums">
               เอกสารทั้งหมด ({documents.length})
             </span>
             <button
               type="button"
               onClick={loadDocuments}
               className={cn(
-                'px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-xs text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                'px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.10] text-xs text-slate-300 hover:text-slate-100 inline-flex items-center gap-1.5 cursor-pointer',
+                PRESS_FEEDBACK,
                 FOCUS_RING
               )}
             >
@@ -476,20 +493,20 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
           </div>
 
           {documents.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">
-              ยังไม่มีเอกสารในชุดข้อมูลนี้ อัปโหลดไฟล์ PDF ด้านบนเพื่อเริ่มต้น
+            <div className="p-12 text-center text-xs text-slate-400">
+              ยังไม่มีเอกสารในชุดข้อมูลนี้ — กด &ldquo;อัปโหลด PDF&rdquo; หรือลากไฟล์มาวางด้านบน
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="aurora-glass-panel text-slate-400 border-b border-white/[0.08]">
+                <thead className="text-slate-400 border-b border-white/[0.06]">
                   <tr>
-                    <th className="px-5 py-3 font-medium">เอกสาร</th>
-                    <th className="px-4 py-3 font-medium">สถานะและความคืบหน้า</th>
-                    <th className="px-4 py-3 font-medium">จำนวนหน้า</th>
-                    <th className="px-4 py-3 font-medium">Chunks</th>
-                    <th className="px-4 py-3 font-medium">ขนาดไฟล์</th>
-                    <th className="px-5 py-3 font-medium text-right">จัดการ</th>
+                    <th className="px-5 py-2.5 font-medium">เอกสาร</th>
+                    <th className="px-4 py-2.5 font-medium">สถานะ</th>
+                    <th className="px-4 py-2.5 font-medium">หน้า</th>
+                    <th className="px-4 py-2.5 font-medium">Chunks</th>
+                    <th className="px-4 py-2.5 font-medium">ขนาด</th>
+                    <th className="px-5 py-2.5 font-medium text-right">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -509,6 +526,100 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
           )}
         </div>
       </AuroraPageShell>
+
+      {/* Create Collection Modal */}
+      {createPortal(
+        <AnimatePresence>
+          {createColOpen && (
+            <motion.div
+              key="create-col-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setCreateColOpen(false);
+              }}
+              className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[3px] flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-col-title"
+            >
+              <motion.form
+                key="create-col-dialog"
+                onSubmit={handleCreateCollection}
+                initial={{ opacity: 0, scale: 0.95, y: 8, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, scale: 0.96, y: 6, filter: 'blur(4px)' }}
+                transition={APPLE_SPRING_POPOVER}
+                className="w-full max-w-sm rounded-[24px] bg-[#171a21]/92 backdrop-blur-xl border border-white/[0.12] p-6 space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 id="create-col-title" className="text-sm font-semibold text-slate-100">
+                    สร้างชุดข้อมูลใหม่
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setCreateColOpen(false)}
+                    aria-label="ปิดหน้าต่าง"
+                    className={cn(
+                      'p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer',
+                      PRESS_FEEDBACK,
+                      FOCUS_RING
+                    )}
+                  >
+                    <CloseIcon className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div>
+                  <label htmlFor="new-collection-name" className="block text-xs font-medium text-slate-300 mb-1.5">
+                    ชื่อชุดข้อมูล
+                  </label>
+                  <input
+                    id="new-collection-name"
+                    name="collection_name"
+                    type="text"
+                    autoComplete="off"
+                    autoFocus
+                    value={newColName}
+                    onChange={(e) => setNewColName(e.target.value)}
+                    placeholder="เช่น นโยบาย HR, คู่มือ IT"
+                    className="aurora-input w-full rounded-xl px-3.5 py-2 text-xs"
+                    required
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setCreateColOpen(false)}
+                    className={cn(
+                      'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.10] text-slate-200 text-xs font-medium cursor-pointer',
+                      PRESS_FEEDBACK,
+                      FOCUS_RING
+                    )}
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!newColName.trim()}
+                    className={cn(
+                      'px-5 py-2 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-45 text-white text-xs font-medium cursor-pointer',
+                      PRESS_FEEDBACK,
+                      FOCUS_RING
+                    )}
+                  >
+                    สร้างชุดข้อมูล
+                  </button>
+                </div>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
 
       <OcrPreviewModal
         document={previewDoc}

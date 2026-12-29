@@ -101,12 +101,17 @@ class _FakeAnalyticsSession:
                     }
                 )
             )
-        if "TO_CHAR(created_at" in sql:
+        if "TO_CHAR(" in sql:
+            bucket = (
+                f"{now.date().isoformat()}T13:00"
+                if 'HH24":00"' in sql
+                else now.date().isoformat()
+            )
             return SimpleNamespace(
                 mappings=lambda: SimpleNamespace(
                     all=lambda: [
                         {
-                            "day": now.date().isoformat(),
+                            "day": bucket,
                             "requests": 4,
                             "total_tokens": 350,
                             "avg_ms": 375.0,
@@ -267,3 +272,24 @@ async def test_analytics_service_sql_dashboard_and_stream_csv() -> None:
     csv_text = b"".join(chunks).decode("utf-8")
     assert csv_text.startswith("\ufeffcreated_at,source,system_name")
     assert "'=EVIL()" in csv_text
+
+
+async def test_analytics_service_single_day_hourly_trend() -> None:
+    service = AnalyticsService()
+    session = _FakeAnalyticsSession([])
+
+    report = await service.get_dashboard(
+        session,  # type: ignore[arg-type]
+        days=1,
+        tz_offset_minutes=420,
+    )
+    assert report.trend_granularity == "hour"
+    assert len(report.daily_trend) == 24
+    assert report.daily_trend[0].date.endswith("T00:00")
+    assert report.daily_trend[-1].date.endswith("T23:00")
+    assert report.date_from == report.date_to
+    hourly_queries = [
+        (sql, p) for sql, p in session.queries if 'HH24":00"' in sql
+    ]
+    assert len(hourly_queries) == 1
+    assert hourly_queries[0][1].get("tz_offset") == 420

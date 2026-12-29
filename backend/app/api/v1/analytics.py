@@ -22,6 +22,7 @@ async def get_dashboard(
     branch: str | None = Query(default=None),
     collection_id: UUID | None = Query(default=None),
     source: str | None = Query(default=None),
+    tz_offset_minutes: int = Query(default=0, ge=-720, le=840),
     session: AsyncSession = Depends(get_db),
     service: AnalyticsService = Depends(get_analytics_service),
 ) -> DashboardResponse:
@@ -35,6 +36,7 @@ async def get_dashboard(
         branch=branch,
         collection_id=collection_id,
         source=source,
+        tz_offset_minutes=tz_offset_minutes,
     )
 
 
@@ -47,6 +49,7 @@ async def export_analytics_csv(
     branch: str | None = Query(default=None),
     collection_id: UUID | None = Query(default=None),
     source: str | None = Query(default=None),
+    tz_offset_minutes: int = Query(default=0, ge=-720, le=840),
     session: AsyncSession = Depends(get_db),
     service: AnalyticsService = Depends(get_analytics_service),
 ) -> StreamingResponse:
@@ -61,6 +64,7 @@ async def export_analytics_csv(
             branch=branch,
             collection_id=collection_id,
             source=source,
+            tz_offset_minutes=tz_offset_minutes,
         ),
         media_type="text/csv; charset=utf-8",
         headers={

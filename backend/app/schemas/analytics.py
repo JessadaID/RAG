@@ -1,6 +1,7 @@
 """Pydantic v2 schemas for Analytics & Reporting Dashboard."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -135,6 +136,7 @@ class DashboardResponse(BaseModel):
 
     date_from: str
     date_to: str
+    trend_granularity: Literal["day", "hour"] = "day"
     summary: DashboardSummary
     daily_trend: list[DailyTrendPoint] = Field(default_factory=list)
     by_system: list[SystemUsageItem] = Field(default_factory=list)

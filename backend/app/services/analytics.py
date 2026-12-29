@@ -3,8 +3,8 @@
 import csv
 import io
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from datetime import UTC, datetime, time, timedelta, timezone
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -75,43 +75,53 @@ def _parse_iso_date(value: str) -> datetime:
     return parsed.astimezone(UTC)
 
 
+def _resolve_tz(tz_offset_minutes: int) -> tuple[int, timezone]:
+    clamped = max(-720, min(840, int(tz_offset_minutes)))
+    return clamped, timezone(timedelta(minutes=clamped))
+
+
 def resolve_date_range(
     *,
     days: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    tz_offset_minutes: int = 0,
 ) -> tuple[datetime, datetime]:
-    """Resolve inclusive UTC start/end timestamps for dashboard and CSV queries."""
-    now = datetime.now(UTC)
+    """Resolve inclusive UTC start/end timestamps aligned to the caller's timezone offset."""
+    _, tz = _resolve_tz(tz_offset_minutes)
+    now_local = datetime.now(UTC).astimezone(tz)
     window_days = max(1, min(365, days or DEFAULT_REPORT_DAYS))
 
     if date_from or date_to:
         if date_to:
             end_dt = _parse_iso_date(date_to)
             if len(date_to.strip()) == 10:
-                end_dt = datetime.combine(end_dt.date(), time.max, tzinfo=UTC)
+                end_dt = datetime.combine(end_dt.date(), time.max, tzinfo=tz).astimezone(UTC)
         else:
-            end_dt = datetime.combine(now.date(), time.max, tzinfo=UTC)
+            end_dt = datetime.combine(now_local.date(), time.max, tzinfo=tz).astimezone(UTC)
 
         if date_from:
             start_dt = _parse_iso_date(date_from)
+            if len(date_from.strip()) == 10:
+                start_dt = datetime.combine(start_dt.date(), time.min, tzinfo=tz).astimezone(UTC)
         else:
+            end_local_date = end_dt.astimezone(tz).date()
             start_dt = datetime.combine(
-                (end_dt - timedelta(days=window_days - 1)).date(),
+                end_local_date - timedelta(days=window_days - 1),
                 time.min,
-                tzinfo=UTC,
-            )
+                tzinfo=tz,
+            ).astimezone(UTC)
 
         if start_dt > end_dt:
             raise ValidationError("date_from must be on or before date_to.")
         return start_dt, end_dt
 
-    end_dt = datetime.combine(now.date(), time.max, tzinfo=UTC)
+    end_dt = datetime.combine(now_local.date(), time.max, tzinfo=tz).astimezone(UTC)
     start_dt = datetime.combine(
-        (now - timedelta(days=window_days - 1)).date(),
+        now_local.date() - timedelta(days=window_days - 1),
         time.min,
-        tzinfo=UTC,
-    )
+        tzinfo=tz,
+    ).astimezone(UTC)
     return start_dt, end_dt
 
 
@@ -228,8 +238,15 @@ class AnalyticsService:
         branch: str | None = None,
         collection_id: UUID | None = None,
         source: str | None = None,
+        tz_offset_minutes: int = 0,
     ) -> DashboardResponse:
-        start_dt, end_dt = resolve_date_range(days=days, date_from=date_from, date_to=date_to)
+        offset, tz = _resolve_tz(tz_offset_minutes)
+        start_dt, end_dt = resolve_date_range(
+            days=days,
+            date_from=date_from,
+            date_to=date_to,
+            tz_offset_minutes=offset,
+        )
         where_sql, params = _build_where_clause(
             start_dt=start_dt,
             end_dt=end_dt,
@@ -294,13 +311,30 @@ class AnalyticsService:
             error_rate=_safe_rate(error_count, total),
         )
 
-        # Daily trend seeded with zero days for spans <= 90 days.
+        # Seed hourly buckets (00:00-23:00) for single-day ranges, daily otherwise.
+        local_start_date = start_dt.astimezone(tz).date()
+        local_end_date = end_dt.astimezone(tz).date()
+        span = (local_end_date - local_start_date).days
+        if offset == 0:
+            ts_expr = "created_at AT TIME ZONE 'UTC'"
+            trend_params: dict[str, Any] = params
+        else:
+            ts_expr = "(created_at AT TIME ZONE 'UTC') + MAKE_INTERVAL(mins => :tz_offset)"
+            trend_params = {**params, "tz_offset": offset}
+
+        if span == 0:
+            trend_granularity: Literal["day", "hour"] = "hour"
+            bucket_sql = f"TO_CHAR({ts_expr}, 'YYYY-MM-DD\"T\"HH24\":00\"')"
+        else:
+            trend_granularity = "day"
+            bucket_sql = f"TO_CHAR({ts_expr}, 'YYYY-MM-DD')"
+
         trend_rows = (
             await session.execute(
                 text(
                     f"""
                     SELECT
-                        TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                        {bucket_sql} AS day,
                         COUNT(*)::int AS requests,
                         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
                         COALESCE(AVG(GREATEST(latency_ms, 0)), 0.0)::double precision AS avg_ms,
@@ -312,21 +346,24 @@ class AnalyticsService:
                     ORDER BY day ASC
                     """
                 ),
-                params,
+                trend_params,
             )
         ).mappings().all()
 
         daily_map: dict[str, DailyTrendPoint] = {}
-        cursor = start_dt.date()
-        span = (end_dt.date() - cursor).days
-        if 0 <= span <= MAX_SEEDED_TREND_DAYS:
-            for offset in range(span + 1):
-                day_str = (cursor + timedelta(days=offset)).isoformat()
+        if span == 0:
+            day_prefix = local_start_date.isoformat()
+            for hour in range(24):
+                bucket = f"{day_prefix}T{hour:02d}:00"
+                daily_map[bucket] = DailyTrendPoint(date=bucket)
+        elif 0 < span <= MAX_SEEDED_TREND_DAYS:
+            for offset_day in range(span + 1):
+                day_str = (local_start_date + timedelta(days=offset_day)).isoformat()
                 daily_map[day_str] = DailyTrendPoint(date=day_str)
         for row in trend_rows:
-            day_str = str(row["day"])
-            daily_map[day_str] = DailyTrendPoint(
-                date=day_str,
+            bucket_str = str(row["day"])
+            daily_map[bucket_str] = DailyTrendPoint(
+                date=bucket_str,
                 requests=int(row["requests"] or 0),
                 total_tokens=int(row["total_tokens"] or 0),
                 avg_latency_ms=round(float(row["avg_ms"] or 0.0), 1),
@@ -574,8 +611,9 @@ class AnalyticsService:
 
         filter_options = await self.get_filter_options(session)
         return DashboardResponse(
-            date_from=start_dt.date().isoformat(),
-            date_to=end_dt.date().isoformat(),
+            date_from=local_start_date.isoformat(),
+            date_to=local_end_date.isoformat(),
+            trend_granularity=trend_granularity,
             summary=summary,
             daily_trend=daily_trend,
             by_system=by_system,
@@ -599,9 +637,15 @@ class AnalyticsService:
         branch: str | None = None,
         collection_id: UUID | None = None,
         source: str | None = None,
+        tz_offset_minutes: int = 0,
     ) -> AsyncIterator[bytes]:
         """Stream filtered telemetry rows as UTF-8 BOM CSV in bounded batches."""
-        start_dt, end_dt = resolve_date_range(days=days, date_from=date_from, date_to=date_to)
+        start_dt, end_dt = resolve_date_range(
+            days=days,
+            date_from=date_from,
+            date_to=date_to,
+            tz_offset_minutes=tz_offset_minutes,
+        )
         stmt = (
             select(QueryUsageLog)
             .where(QueryUsageLog.created_at >= start_dt, QueryUsageLog.created_at <= end_dt)
