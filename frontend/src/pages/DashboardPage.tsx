@@ -413,7 +413,7 @@ export const DashboardPage: React.FC = () => {
             </section>
 
             <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-100">คำถามยอดฮิต</h2>
+              <h2 className="text-sm font-semibold text-slate-100">คำถามยอดฮิต (Top 5)</h2>
               {data.top_questions.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลคำถาม</div>
               ) : (
@@ -440,7 +440,9 @@ export const DashboardPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-100">การใช้งานแยกตามสาขา</h2>
+                <h2 className="text-sm font-semibold text-slate-100">
+                  การใช้งานแยกตามสาขา (Top 5)
+                </h2>
                 <span className="text-[11px] text-slate-400">คลิกสาขาเพื่อกรองข้อมูล</span>
               </div>
               {data.by_branch.length === 0 ? (
@@ -481,7 +483,7 @@ export const DashboardPage: React.FC = () => {
             </section>
 
             <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-100">การใช้งานต่อพนักงาน</h2>
+              <h2 className="text-sm font-semibold text-slate-100">การใช้งานต่อพนักงาน (Top 5)</h2>
               {data.by_employee.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลพนักงาน</div>
               ) : (
@@ -548,7 +550,7 @@ export const DashboardPage: React.FC = () => {
 
             <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">
-                Knowledge Gap Report (คำถามที่หาเอกสารไม่เจอ)
+                Knowledge Gap Report (Top 5 คำถามที่หาเอกสารไม่เจอ)
               </h2>
               {data.knowledge_gaps.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">

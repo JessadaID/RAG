@@ -6,6 +6,7 @@ export interface CollectionSettings {
   dense_weight: number;
   lexical_weight: number;
   use_reranker: boolean;
+  allow_general_chat: boolean;
   parent_chunk_size: number;
   child_chunk_size: number;
   child_overlap: number;
@@ -94,6 +95,67 @@ export interface ChatMessage {
 
 export interface ChatSessionDetail extends ChatSession {
   messages: ChatMessage[];
+}
+
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'none';
+export type RerankerProvider = 'disabled' | 'http';
+export type SubLLMProvider = 'disabled' | 'openai_compatible' | 'ollama';
+
+export interface RuntimeSettingsValues {
+  // Core MVP (14)
+  retrieval_min_vector_similarity: number;
+  retrieval_exact_lexical_trgm_threshold: number;
+  retrieval_min_reranker_score: number;
+  llm_max_context_chars: number;
+  llm_max_history_message_chars: number;
+  llm_model: string;
+  llm_available_models: string;
+  llm_reasoning_effort: ReasoningEffort;
+  no_context_refusal_enabled: boolean;
+  reranker_provider: RerankerProvider;
+  prompt_guard_provider: SubLLMProvider;
+  query_rewriter_provider: SubLLMProvider;
+  contextualizer_provider: SubLLMProvider;
+  external_api_public_base_url: string;
+  // Advanced Tuning (25)
+  ocr_render_dpi: number;
+  ocr_timeout_seconds: number;
+  llm_rate_limit_max_retries: number;
+  llm_rate_limit_max_wait_seconds: number;
+  query_rewriter_model: string;
+  query_rewriter_temperature: number;
+  query_rewriter_max_tokens: number;
+  query_rewriter_timeout_seconds: number;
+  query_rewriter_history_messages: number;
+  query_rewriter_reasoning_effort: ReasoningEffort;
+  query_rewriter_fail_open: boolean;
+  reranker_timeout_seconds: number;
+  prompt_guard_model: string;
+  prompt_guard_timeout_seconds: number;
+  prompt_guard_block_controversial: boolean;
+  prompt_guard_fail_open: boolean;
+  contextualizer_model: string;
+  contextualizer_temperature: number;
+  contextualizer_max_tokens: number;
+  contextualizer_timeout_seconds: number;
+  contextualizer_concurrency: number;
+  contextualizer_rate_limit_max_retries: number;
+  contextualizer_rate_limit_max_wait_seconds: number;
+  contextualizer_reasoning_effort: ReasoningEffort;
+  contextualizer_fail_open: boolean;
+}
+
+export type RuntimeSettingsUpdate = {
+  [K in keyof RuntimeSettingsValues]?: RuntimeSettingsValues[K] | null;
+} & {
+  reset_all?: boolean;
+};
+
+export interface RuntimeSettingsResponse {
+  effective: RuntimeSettingsValues;
+  defaults: RuntimeSettingsValues;
+  overridden_keys: Array<keyof RuntimeSettingsValues>;
+  updated_at: string | null;
 }
 
 export interface ModelSettings {

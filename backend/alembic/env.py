@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.core.config import get_settings
 from app.core.database import Base
 from app.models import (  # noqa: F401
+    ApiKey,
+    AppSetting,
     ChatMessage,
     ChatSession,
     ChildChunk,
@@ -18,6 +20,7 @@ from app.models import (  # noqa: F401
     Document,
     DocumentPage,
     ParentChunk,
+    QueryUsageLog,
 )
 
 config = context.config

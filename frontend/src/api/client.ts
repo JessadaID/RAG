@@ -11,6 +11,8 @@ import type {
   DocumentPage,
   DocumentProgress,
   ModelSettings,
+  RuntimeSettingsResponse,
+  RuntimeSettingsUpdate,
   SystemHealth,
 } from '../types';
 
@@ -192,6 +194,12 @@ export const api = {
 
   // Settings & Health
   getModelSettings: () => requestJson<ModelSettings>('/settings/models'),
+  getRuntimeSettings: () => requestJson<RuntimeSettingsResponse>('/settings/runtime'),
+  updateRuntimeSettings: (data: RuntimeSettingsUpdate) =>
+    requestJson<RuntimeSettingsResponse>('/settings/runtime', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
   getHealth: () => requestJson<SystemHealth>('/health'),
 
   // API Keys

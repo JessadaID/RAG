@@ -61,6 +61,15 @@ export function App() {
     });
   }, []);
 
+  const refreshModelSettings = useCallback(async () => {
+    try {
+      const s = await api.getModelSettings();
+      setModelSettings(s);
+    } catch {
+      // ignore transient refresh failure
+    }
+  }, []);
+
   const refreshSessions = useCallback(async () => {
     if (!activeCollectionId) return;
     try {
@@ -290,6 +299,7 @@ export function App() {
             onSelectCollection={handleSelectCollection}
             modelSettings={modelSettings}
             onRefreshCollections={refreshCollections}
+            onRefreshModelSettings={refreshModelSettings}
           />
         )}
         {activeTab === 'health' && <SystemHealthPage />}

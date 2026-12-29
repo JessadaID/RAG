@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_chat_service, get_db
+from app.api.deps import get_chat_service, get_db, get_effective_settings
 from app.core.config import Settings
 from app.core.exceptions import NotFoundError
 from app.models import ChatMessage, ChatSession, Collection
@@ -76,7 +76,7 @@ async def create_session(
     collection_id: UUID,
     payload: ChatSessionCreate,
     session: AsyncSession = Depends(get_db),
-    settings: Settings = Depends(get_app_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> ChatSessionResponse:
     """Create a new chat session scoped to a collection."""
     col = await session.get(Collection, collection_id)

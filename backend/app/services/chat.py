@@ -68,6 +68,19 @@ Rules:
 5. Resolve pronouns and follow-up references using the conversation history,
    while grounding all factual claims strictly in the Context Sources."""
 
+HYBRID_GENERAL_SYSTEM_PROMPT = """You are a polite, friendly, and concise Thai/English AI assistant.
+No matching documents were found in the current knowledge base collection for this turn.
+Rules:
+1. For greetings, casual conversation, translation, writing help, coding, or general world
+   knowledge, respond naturally and helpfully.
+2. If the user is asking for internal company/organization policies, private procedures,
+   internal figures, or specific uploaded document details that are not present here, politely
+   state that you could not find that information in the current knowledge base — NEVER fabricate
+   or guess organization-specific facts.
+3. Do NOT include citation brackets like [1] or [2] because no document sources were retrieved.
+4. Reply in the same language as the user's message (Thai if written in Thai) and use
+   conversation history naturally."""
+
 
 def format_sse_event(event: str, data: dict[str, Any]) -> str:
     """Format a single Server-Sent Event frame."""
@@ -259,6 +272,7 @@ class ChatService:
                 if use_reranker is not None
                 else bool(col_cfg.get("use_reranker", False))
             ),
+            "allow_general_chat": bool(col_cfg.get("allow_general_chat", True)),
         }
 
     def _build_usage_log(
@@ -312,12 +326,17 @@ class ChatService:
         parents: list[RetrievedParent],
         history_dicts: list[dict[str, str]],
         raw_question: str,
+        *,
+        allow_general_chat: bool = True,
     ) -> list[dict[str, Any]]:
-        context_block = build_context_block(
-            parents,
-            max_chars=self.settings.llm_max_context_chars,
-        )
-        system_prompt = f"{RAG_SYSTEM_PROMPT}\n\nContext Sources:\n{context_block}"
+        if not parents and allow_general_chat:
+            system_prompt = HYBRID_GENERAL_SYSTEM_PROMPT
+        else:
+            context_block = build_context_block(
+                parents,
+                max_chars=self.settings.llm_max_context_chars,
+            )
+            system_prompt = f"{RAG_SYSTEM_PROMPT}\n\nContext Sources:\n{context_block}"
         llm_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         llm_messages.extend(
             truncate_history_messages(
@@ -449,7 +468,8 @@ class ChatService:
             return
 
         effective_query = rewrite_result.rewritten_query or raw_question.strip()
-        if not parents and self.settings.no_context_refusal_enabled:
+        allow_general_chat = bool(params.get("allow_general_chat", True))
+        if not parents and not allow_general_chat and self.settings.no_context_refusal_enabled:
             refusal_text = format_no_context_message(raw_question)
             latency_ms = int((time.perf_counter() - started) * 1000)
             msg_id_str = ""
@@ -525,7 +545,12 @@ class ChatService:
             "items": citations,
         }
 
-        llm_messages = self._build_llm_messages(parents, history_dicts, raw_question)
+        llm_messages = self._build_llm_messages(
+            parents,
+            history_dicts,
+            raw_question,
+            allow_general_chat=allow_general_chat,
+        )
         answer_parts: list[str] = []
         usage_data: dict[str, Any] | None = None
 

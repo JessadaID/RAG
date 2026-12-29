@@ -6,18 +6,21 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
-from app.models import ChatMessage, ChatSession, Collection
+from app.models import ApiKey, ChatMessage, ChatSession, Collection, QueryUsageLog
 from app.providers.base import (
     LLMStreamChunk,
     PromptGuardResult,
     QueryRewriteResult,
 )
+from app.schemas.api_key import ExternalQueryRequest
 from app.schemas.chat import ChatStreamRequest
 from app.services.chat import (
+    HYBRID_GENERAL_SYSTEM_PROMPT,
     NO_CONTEXT_MESSAGE_EN,
     NO_CONTEXT_MESSAGE_TH,
     PROMPT_GUARD_BLOCKED_MESSAGE_EN,
     PROMPT_GUARD_BLOCKED_MESSAGE_TH,
+    RAG_SYSTEM_PROMPT,
     ChatService,
     build_context_block,
     truncate_history_messages,
@@ -30,6 +33,7 @@ class _FakeAsyncDBSession:
         self.chat_session = chat_session
         self.collection = collection
         self.messages: list[ChatMessage] = []
+        self.usage_logs: list[QueryUsageLog] = []
 
     async def get(self, model: object, ident: UUID) -> object | None:
         if model is ChatSession and ident == self.chat_session.id:
@@ -43,6 +47,8 @@ class _FakeAsyncDBSession:
             if obj.id is None:
                 obj.id = uuid4()
             self.messages.append(obj)
+        elif isinstance(obj, QueryUsageLog):
+            self.usage_logs.append(obj)
 
     async def flush(self) -> None:
         return None
@@ -311,7 +317,13 @@ async def test_chat_service_blocks_unsafe_prompt_without_retrieval_or_llm() -> N
 async def test_chat_service_no_context_refusal_guardrail() -> None:
     col_id = uuid4()
     session_id = uuid4()
-    collection = Collection(id=col_id, tenant_id="default", slug="hr", name="HR", settings_json={})
+    collection = Collection(
+        id=col_id,
+        tenant_id="default",
+        slug="hr",
+        name="HR",
+        settings_json={"allow_general_chat": False},
+    )
     chat_session = ChatSession(id=session_id, collection_id=col_id, title="New Chat", model="m1")
 
     llm = _RecordingLLM()
@@ -366,6 +378,100 @@ async def test_chat_service_no_context_refusal_guardrail() -> None:
         )
     ]
     assert len(llm.calls) == 1
+
+
+async def test_chat_service_hybrid_general_chat_fallback() -> None:
+    col_id = uuid4()
+    session_id = uuid4()
+    default_collection = Collection(
+        id=col_id, tenant_id="default", slug="general", name="General", settings_json={}
+    )
+    strict_collection = Collection(
+        id=col_id,
+        tenant_id="default",
+        slug="strict",
+        name="Strict",
+        settings_json={"allow_general_chat": False},
+    )
+    chat_session = ChatSession(id=session_id, collection_id=col_id, title="New Chat", model="m1")
+    llm = _RecordingLLM(reply="สวัสดีครับ มีอะไรให้ช่วยไหมครับ")
+    empty_retrieval = _RecordingRetrieval(uuid4(), return_empty=True)
+    hit_retrieval = _RecordingRetrieval(uuid4(), return_empty=False)
+
+    # Default collection (Hybrid) ignores no_context_refusal_enabled and uses general prompt
+    hybrid_service = ChatService(
+        Settings(no_context_refusal_enabled=True),
+        llm,  # type: ignore[arg-type]
+        empty_retrieval,  # type: ignore[arg-type]
+    )
+    db = _FakeAsyncDBSession(chat_session, default_collection)
+    frames = [
+        frame
+        async for frame in hybrid_service.stream_answer(
+            db,  # type: ignore[arg-type]
+            session_id,
+            ChatStreamRequest(question="สวัสดีครับ"),
+        )
+    ]
+    events = dict(_parse_sse_frames(frames))
+    assert events["meta"].get("no_context_refusal") is None
+    assert events["citations"]["citations"] == []
+    assert events["token"]["delta"] == "สวัสดีครับ มีอะไรให้ช่วยไหมครับ"
+    assert llm.calls[0][0]["content"] == HYBRID_GENERAL_SYSTEM_PROMPT
+    assert db.usage_logs[-1].status == "success"
+    assert db.usage_logs[-1].no_context_refusal is False
+
+    # When documents match in Hybrid mode, RAG prompt + citations are still used
+    rag_service = ChatService(
+        Settings(no_context_refusal_enabled=True),
+        llm,  # type: ignore[arg-type]
+        hit_retrieval,  # type: ignore[arg-type]
+    )
+    rag_frames = [
+        frame
+        async for frame in rag_service.stream_answer(
+            db,  # type: ignore[arg-type]
+            session_id,
+            ChatStreamRequest(question="ลาป่วยได้กี่วัน"),
+        )
+    ]
+    rag_events = dict(_parse_sse_frames(rag_frames))
+    assert len(rag_events["citations"]["citations"]) == 1
+    assert RAG_SYSTEM_PROMPT in llm.calls[1][0]["content"]
+
+    # External API obeys per-collection allow_general_chat setting
+    api_key = ApiKey(
+        id=uuid4(),
+        name="k1",
+        system_name="HR-Bot",
+        token_prefix="rag_sk_1234",
+        token_hash="0" * 64,
+    )
+    ext_req = ExternalQueryRequest(question="วันนี้อากาศดีไหม")
+    ext_hybrid = await hybrid_service.execute_external_query(
+        db,  # type: ignore[arg-type]
+        api_key=api_key,
+        collection=default_collection,
+        request=ext_req,
+        employee_id="EMP01",
+        branch="HQ",
+    )
+    assert ext_hybrid.no_context_refusal is False
+    assert ext_hybrid.citations == []
+    assert ext_hybrid.answer == "สวัสดีครับ มีอะไรให้ช่วยไหมครับ"
+    assert llm.calls[2][0]["content"] == HYBRID_GENERAL_SYSTEM_PROMPT
+
+    ext_strict = await hybrid_service.execute_external_query(
+        db,  # type: ignore[arg-type]
+        api_key=api_key,
+        collection=strict_collection,
+        request=ext_req,
+        employee_id="EMP01",
+        branch="HQ",
+    )
+    assert ext_strict.no_context_refusal is True
+    assert ext_strict.answer == NO_CONTEXT_MESSAGE_TH
+    assert len(llm.calls) == 3
 
 
 def test_build_context_block_and_history_truncation_enforce_budgets() -> None:

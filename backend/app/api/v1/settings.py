@@ -1,19 +1,28 @@
 """Settings & env-configured model metadata endpoints."""
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings
+from app.api.deps import get_app_settings, get_db, get_effective_settings
 from app.core.config import Settings
-from app.schemas.health import ModelSettingsResponse
+from app.schemas.health import (
+    ModelSettingsResponse,
+    RuntimeSettingsResponse,
+    RuntimeSettingsUpdate,
+)
+from app.services.runtime_settings import (
+    get_runtime_settings_response,
+    update_runtime_settings,
+)
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
 
 @router.get("/models", response_model=ModelSettingsResponse)
 async def get_model_settings(
-    settings: Settings = Depends(get_app_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> ModelSettingsResponse:
-    """Expose .env-configured LLM, Guardrail, Rewriter, Contextualizer, OCR, and embedding info."""
+    """Expose effective LLM, Guardrail, Rewriter, Contextualizer, OCR, and embedding info."""
     rewriter_base_url = settings.query_rewriter_api_base_url.strip()
     if not rewriter_base_url and settings.query_rewriter_provider == "ollama":
         rewriter_base_url = settings.ollama_base_url.strip()
@@ -47,3 +56,22 @@ async def get_model_settings(
         contextualizer_model=settings.contextualizer_model,
         contextualizer_api_base_url=ctx_base_url,
     )
+
+
+@router.get("/runtime", response_model=RuntimeSettingsResponse)
+async def get_runtime_settings(
+    session: AsyncSession = Depends(get_db),
+    base: Settings = Depends(get_app_settings),
+) -> RuntimeSettingsResponse:
+    """Return effective MVP runtime settings alongside .env defaults and overridden keys."""
+    return await get_runtime_settings_response(session, base, force_refresh=True)
+
+
+@router.patch("/runtime", response_model=RuntimeSettingsResponse)
+async def patch_runtime_settings(
+    payload: RuntimeSettingsUpdate,
+    session: AsyncSession = Depends(get_db),
+    base: Settings = Depends(get_app_settings),
+) -> RuntimeSettingsResponse:
+    """Override whitelisted runtime settings in PostgreSQL (null clears, reset_all wipes all)."""
+    return await update_runtime_settings(session, base, payload)

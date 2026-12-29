@@ -30,7 +30,7 @@ from app.schemas.analytics import (
 
 DEFAULT_REPORT_DAYS = 7
 MAX_TOP_ITEMS = 10
-MAX_EMPLOYEE_ROWS = 50
+MAX_DASHBOARD_TOP5 = 5
 MAX_SEEDED_TREND_DAYS = 90
 CSV_STREAM_BATCH_SIZE = 500
 _UTF8_BOM = "\ufeff"
@@ -239,7 +239,7 @@ class AnalyticsService:
             source=source,
         )
         top_params = {**params, "max_top": MAX_TOP_ITEMS}
-        emp_params = {**params, "max_employees": MAX_EMPLOYEE_ROWS}
+        top5_params = {**params, "max_top5": MAX_DASHBOARD_TOP5}
 
         summary_row = (
             await session.execute(
@@ -426,10 +426,10 @@ class AnalyticsService:
                       AND BTRIM(COALESCE(NULLIF(normalized_question, ''), raw_question)) <> ''
                     GROUP BY 1
                     ORDER BY count DESC
-                    LIMIT :max_top
+                    LIMIT :max_top5
                     """
                 ),
-                top_params,
+                top5_params,
             )
         ).mappings().all()
         top_questions = [
@@ -456,10 +456,10 @@ class AnalyticsService:
                       AND BTRIM(COALESCE(NULLIF(normalized_question, ''), raw_question)) <> ''
                     GROUP BY 1
                     ORDER BY count DESC
-                    LIMIT :max_top
+                    LIMIT :max_top5
                     """
                 ),
-                top_params,
+                top5_params,
             )
         ).mappings().all()
         knowledge_gaps = [
@@ -522,9 +522,10 @@ class AnalyticsService:
                     WHERE {where_sql}
                     GROUP BY 1
                     ORDER BY requests DESC
+                    LIMIT :max_top5
                     """
                 ),
-                params,
+                top5_params,
             )
         ).mappings().all()
         by_branch = [
@@ -553,10 +554,10 @@ class AnalyticsService:
                     WHERE {where_sql}
                     GROUP BY 1, 2
                     ORDER BY requests DESC
-                    LIMIT :max_employees
+                    LIMIT :max_top5
                     """
                 ),
-                emp_params,
+                top5_params,
             )
         ).mappings().all()
         by_employee = [

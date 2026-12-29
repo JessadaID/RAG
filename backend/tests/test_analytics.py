@@ -76,10 +76,11 @@ class _FakeAnalyticsSession:
     def __init__(self, logs: list[QueryUsageLog]) -> None:
         self._logs = logs
         self._call = 0
+        self.queries: list[tuple[str, dict[str, object]]] = []
 
     async def execute(self, stmt: object, params: object | None = None) -> SimpleNamespace:
-        _ = params
         sql = str(stmt)
+        self.queries.append((sql, dict(params) if isinstance(params, dict) else {}))
         now = datetime.now(UTC)
         if "PERCENTILE_CONT" in sql:
             return SimpleNamespace(
@@ -254,6 +255,10 @@ async def test_analytics_service_sql_dashboard_and_stream_csv() -> None:
     assert report.by_branch[0].branch == "BKK-HQ"
     assert report.by_employee[0].employee_id == "EMP001"
     assert len(report.daily_trend) == 3
+
+    top5_queries = [(sql, p) for sql, p in session.queries if "LIMIT :max_top5" in sql]
+    assert len(top5_queries) == 4
+    assert all(p.get("max_top5") == 5 for _, p in top5_queries)
 
     chunks = [
         chunk

@@ -30,6 +30,7 @@ from app.services.analytics import AnalyticsService
 from app.services.api_keys import ApiKeyService
 from app.services.chat import ChatService
 from app.services.retrieval import RetrievalService
+from app.services.runtime_settings import resolve_effective_settings
 
 
 def get_app_settings() -> Settings:
@@ -60,6 +61,14 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
+async def get_effective_settings(
+    session: AsyncSession = Depends(get_db),
+    base: Settings = Depends(get_app_settings),
+) -> Settings:
+    """Resolve effective runtime Settings (DB Override > .env)."""
+    return await resolve_effective_settings(session, base)
+
+
 def get_redis(request: Request) -> Redis:
     return request.app.state.redis
 
@@ -80,38 +89,57 @@ def get_progress_store(request: Request) -> JobProgressStore:
     return request.app.state.progress_store
 
 
-def get_ocr_provider(request: Request) -> OpenThaiOCRProvider:
-    return OpenThaiOCRProvider(get_http_client(request), get_app_settings())
+def get_ocr_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> OpenThaiOCRProvider:
+    return OpenThaiOCRProvider(get_http_client(request), settings)
 
 
 def get_embedding_provider(request: Request) -> OllamaEmbeddingProvider:
     return OllamaEmbeddingProvider(get_http_client(request), get_app_settings())
 
 
-def get_llm_provider(request: Request) -> OpenAICompatibleLLMProvider:
-    return OpenAICompatibleLLMProvider(get_http_client(request), get_app_settings())
+def get_llm_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> OpenAICompatibleLLMProvider:
+    return OpenAICompatibleLLMProvider(get_http_client(request), settings)
 
 
-def get_reranker_provider(request: Request) -> RerankerProvider:
-    return create_reranker(get_http_client(request), get_app_settings())
+def get_reranker_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> RerankerProvider:
+    return create_reranker(get_http_client(request), settings)
 
 
-def get_prompt_guard_provider(request: Request) -> PromptGuardProvider:
-    return create_prompt_guard(get_http_client(request), get_app_settings())
+def get_prompt_guard_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> PromptGuardProvider:
+    return create_prompt_guard(get_http_client(request), settings)
 
 
-def get_query_rewriter_provider(request: Request) -> QueryRewriterProvider:
-    return create_query_rewriter(get_http_client(request), get_app_settings())
+def get_query_rewriter_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> QueryRewriterProvider:
+    return create_query_rewriter(get_http_client(request), settings)
 
 
-def get_contextualizer_provider(request: Request) -> ContextualizerProvider:
-    return create_contextualizer(get_http_client(request), get_app_settings())
+def get_contextualizer_provider(
+    request: Request,
+    settings: Settings = Depends(get_effective_settings),
+) -> ContextualizerProvider:
+    return create_contextualizer(get_http_client(request), settings)
 
 
-def get_retrieval_service(request: Request) -> RetrievalService:
-    settings = get_app_settings()
-    embedding = get_embedding_provider(request)
-    reranker = get_reranker_provider(request)
+def get_retrieval_service(
+    settings: Settings = Depends(get_effective_settings),
+    embedding: OllamaEmbeddingProvider = Depends(get_embedding_provider),
+    reranker: RerankerProvider = Depends(get_reranker_provider),
+) -> RetrievalService:
     return RetrievalService(
         embedding_provider=embedding,
         reranker=reranker,
@@ -121,13 +149,19 @@ def get_retrieval_service(request: Request) -> RetrievalService:
     )
 
 
-def get_chat_service(request: Request) -> ChatService:
+def get_chat_service(
+    settings: Settings = Depends(get_effective_settings),
+    llm_provider: OpenAICompatibleLLMProvider = Depends(get_llm_provider),
+    retrieval_service: RetrievalService = Depends(get_retrieval_service),
+    prompt_guard: PromptGuardProvider = Depends(get_prompt_guard_provider),
+    query_rewriter: QueryRewriterProvider = Depends(get_query_rewriter_provider),
+) -> ChatService:
     return ChatService(
-        settings=get_app_settings(),
-        llm_provider=get_llm_provider(request),
-        retrieval_service=get_retrieval_service(request),
-        prompt_guard=get_prompt_guard_provider(request),
-        query_rewriter=get_query_rewriter_provider(request),
+        settings=settings,
+        llm_provider=llm_provider,
+        retrieval_service=retrieval_service,
+        prompt_guard=prompt_guard,
+        query_rewriter=query_rewriter,
     )
 
 

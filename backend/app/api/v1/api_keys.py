@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_api_key_service, get_app_settings, get_db
+from app.api.deps import get_api_key_service, get_db, get_effective_settings
 from app.core.config import Settings
 from app.models import Collection
 from app.schemas.api_key import (
@@ -34,7 +34,7 @@ async def create_api_key(
     payload: ApiKeyCreate,
     session: AsyncSession = Depends(get_db),
     service: ApiKeyService = Depends(get_api_key_service),
-    settings: Settings = Depends(get_app_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> ApiKeyCreatedResponse:
     """Create a new API token and return plaintext secret + .env/curl snippets once."""
     default_slug = "general"
