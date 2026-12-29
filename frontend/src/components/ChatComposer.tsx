@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import type { Collection } from '../types';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 import { CollectionSelector } from './CollectionSelector';
 import { ArrowUpIcon, StopIcon } from './Icons';
 
@@ -109,7 +109,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               title="หยุดการตอบ"
               aria-label="หยุดการตอบ"
               className={cn(
-                'w-8 h-8 rounded-full bg-slate-100 hover:bg-white text-[#0f0f0f] flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                'w-8 h-8 rounded-full bg-slate-100 hover:bg-white text-[#0f0f0f] flex items-center justify-center shrink-0 cursor-pointer',
+                PRESS_FEEDBACK,
                 FOCUS_RING
               )}
             >
@@ -123,7 +124,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 title="ส่งข้อความ"
                 aria-label="ส่งข้อความ"
                 className={cn(
-                  'w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                  'w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer',
+                  PRESS_FEEDBACK,
                   FOCUS_RING
                 )}
               >

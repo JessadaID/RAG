@@ -14,6 +14,27 @@ const FOCUSABLE_SELECTOR = [
 export const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0f0f0f]';
 
+export const PRESS_FEEDBACK =
+  'active:scale-[0.97] transition-[transform,colors,opacity] duration-100 motion-reduce:active:scale-100';
+
+export const APPLE_SPRING_DRAWER = {
+  type: 'spring' as const,
+  visualDuration: 0.3,
+  bounce: 0.08,
+};
+
+export const APPLE_SPRING_POPOVER = {
+  type: 'spring' as const,
+  visualDuration: 0.22,
+  bounce: 0.06,
+};
+
+export const APPLE_SPRING_CONTROL = {
+  type: 'spring' as const,
+  visualDuration: 0.24,
+  bounce: 0.14,
+};
+
 /**
  * Join conditional CSS class strings without introducing external dependencies.
  */

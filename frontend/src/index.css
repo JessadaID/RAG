@@ -28,42 +28,6 @@
   --radius-md: 0.75rem;
   --radius-lg: 1rem;
   --radius-xl: 1.5rem;
-
-  /* Animation tokens */
-  --animate-popover-up: popover-up-in 140ms ease-out;
-  --animate-modal-backdrop: modal-backdrop-in 140ms ease-out;
-  --animate-modal-in: modal-dialog-in 160ms ease-out;
-
-  @keyframes popover-up-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes modal-backdrop-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes modal-dialog-in {
-    from {
-      opacity: 0;
-      transform: scale(0.96) translateY(4px);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1) translateY(0);
-    }
-  }
 }
 
 @layer base {
@@ -362,10 +326,7 @@
   .chat-aurora-bg,
   .chat-aurora-ribbons,
   .aurora-bg-subtle,
-  .aurora-ribbons-subtle,
-  .animate-popover-up,
-  .animate-modal-backdrop,
-  .animate-modal-in {
+  .aurora-ribbons-subtle {
     animation: none;
   }
 }

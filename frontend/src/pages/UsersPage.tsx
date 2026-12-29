@@ -6,7 +6,7 @@ import { ToggleSwitch } from '../components/ToggleSwitch';
 import { AlertBanner } from '../components/ui/AlertBanner';
 import { useModal } from '../context/modalContext';
 import type { CurrentUser, PermissionKey, UserItem } from '../types';
-import { FOCUS_RING, cn, formatDateTime } from '../utils/ui';
+import { FOCUS_RING, PRESS_FEEDBACK, cn, formatDateTime } from '../utils/ui';
 
 interface UsersPageProps {
   currentUser: CurrentUser | null;
@@ -328,7 +328,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser }) => {
                 type="button"
                 onClick={() => setSelectedPermissions([...preset.permissions])}
                 className={cn(
-                  'px-3 py-1.5 rounded-full text-xs font-medium border border-white/[0.10] bg-white/[0.04] hover:bg-white/[0.10] text-slate-200 transition-colors cursor-pointer',
+                  'px-3 py-1.5 rounded-full text-xs font-medium border border-white/[0.10] bg-white/[0.04] hover:bg-white/[0.10] text-slate-200 cursor-pointer',
+                  PRESS_FEEDBACK,
                   FOCUS_RING
                 )}
               >
@@ -392,7 +393,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser }) => {
             type="submit"
             disabled={submitting}
             className={cn(
-              'px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+              'px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
@@ -477,7 +479,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser }) => {
                       title={`แก้ไข ${user.username}`}
                       aria-label={`แก้ไข ${user.username}`}
                       className={cn(
-                        'p-2 rounded-full text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer',
+                        'p-2 rounded-full text-slate-300 hover:text-white hover:bg-white/[0.08] cursor-pointer',
+                        PRESS_FEEDBACK,
                         FOCUS_RING
                       )}
                     >
@@ -490,7 +493,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser }) => {
                       title={isSelf ? 'ไม่สามารถลบบัญชีตัวเองได้' : `ลบ ${user.username}`}
                       aria-label={`ลบ ${user.username}`}
                       className={cn(
-                        'p-2 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer',
+                        'p-2 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer',
+                        PRESS_FEEDBACK,
                         FOCUS_RING
                       )}
                     >

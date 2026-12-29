@@ -5,7 +5,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 
 interface MarkdownRendererProps {
   content: string;
@@ -78,7 +78,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                   type="button"
                   onClick={() => onCitationClick(index)}
                   className={cn(
-                    'inline-flex items-center px-1.5 py-0.5 mx-0.5 text-xs font-semibold rounded-full bg-blue-600 text-white hover:bg-blue-500 transition-colors align-baseline cursor-pointer tabular-nums',
+                    'inline-flex items-center px-1.5 py-0.5 mx-0.5 text-xs font-semibold rounded-full bg-blue-600 text-white hover:bg-blue-500 align-baseline cursor-pointer tabular-nums',
+                    PRESS_FEEDBACK,
                     FOCUS_RING
                   )}
                 >

@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import logo from '../assets/logo.svg';
 import { AlertBanner } from '../components/ui/AlertBanner';
 import type { CurrentUser } from '../types';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 
 interface AuthPageProps {
   needsSetup: boolean;
@@ -151,7 +151,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ needsSetup, onAuthenticated 
           type="submit"
           disabled={submitting}
           className={cn(
-            'w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+            'w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer',
+            PRESS_FEEDBACK,
             FOCUS_RING
           )}
         >

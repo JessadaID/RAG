@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
 import { useModal } from '../context/modalContext';
 import type { DocumentItem, DocumentPage, DocumentPageUpdateItem } from '../types';
-import { FOCUS_RING, cn, trapFocusInContainer } from '../utils/ui';
+import { APPLE_SPRING_POPOVER, FOCUS_RING, PRESS_FEEDBACK, cn, trapFocusInContainer } from '../utils/ui';
 import { CloseIcon } from './Icons';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
@@ -220,21 +221,29 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
       ? 'บันทึกและนำเข้า RAG'
       : 'บันทึกและ Re-index';
 
-  return createPortal(
-    <div
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           void handleRequestClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain animate-modal-backdrop"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-4 overscroll-contain"
     >
-      <div
+      <motion.div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={`ตรวจสอบและแก้ไข ${document.filename}`}
-        className="w-full max-w-[95vw] xl:max-w-7xl h-[90vh] rounded-[24px] bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden overscroll-contain animate-modal-in"
+        initial={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(4px)' }}
+        animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+        exit={{ opacity: 0, scale: 0.97, y: 8, filter: 'blur(4px)' }}
+        transition={APPLE_SPRING_POPOVER}
+        className="w-full max-w-[95vw] xl:max-w-7xl h-[90vh] rounded-[24px] bg-[#171a21]/92 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden overscroll-contain"
       >
         {/* Header */}
         <div className="min-h-16 px-5 py-2.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
@@ -260,7 +269,8 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
               type="button"
               onClick={() => setShowPdfPane((prev) => !prev)}
               className={cn(
-                'hidden md:inline-flex px-3 py-1.5 rounded-full border text-xs transition-colors cursor-pointer',
+                'hidden md:inline-flex px-3 py-1.5 rounded-full border text-xs cursor-pointer',
+                PRESS_FEEDBACK,
                 showPdfPane
                   ? 'bg-white/[0.10] border-white/[0.18] text-slate-100'
                   : 'bg-white/[0.04] border-white/[0.10] text-slate-300 hover:text-white',
@@ -304,7 +314,8 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
               onClick={() => void handleSave()}
               disabled={!canSave}
               className={cn(
-                'px-4 py-1.5 rounded-full text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                'px-4 py-1.5 rounded-full text-xs font-medium text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                PRESS_FEEDBACK,
                 isPendingReview
                   ? 'bg-emerald-600 hover:bg-emerald-500'
                   : 'bg-blue-600 hover:bg-blue-500',
@@ -471,9 +482,8 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>,
-    window.document.body
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -482,13 +492,17 @@ export const OcrPreviewModal: React.FC<OcrPreviewModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  if (!document) return null;
-  return (
-    <OcrEditorDialog
-      key={document.id}
-      document={document}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
+  return createPortal(
+    <AnimatePresence>
+      {document && (
+        <OcrEditorDialog
+          key={document.id}
+          document={document}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      )}
+    </AnimatePresence>,
+    window.document.body
   );
 };

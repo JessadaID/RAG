@@ -1,4 +1,6 @@
 import React, { useId } from 'react';
+import { motion } from 'motion/react';
+import { APPLE_SPRING_CONTROL } from '../utils/ui';
 
 export interface ToggleSwitchProps {
   id?: string;
@@ -10,7 +12,7 @@ export interface ToggleSwitchProps {
 }
 
 /**
- * Accessible pill toggle switch styled with an emerald Aurora glow when enabled.
+ * Accessible pill toggle switch with spring thumb transition and press stretch.
  */
 export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   id,
@@ -47,17 +49,17 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
         aria-labelledby={labelId}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0f0f0f] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+        className={`group relative inline-flex h-6 w-10 shrink-0 items-center px-1 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0f0f0f] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
           checked
-            ? 'bg-emerald-500/80 border-emerald-400/50 shadow-[0_0_14px_rgba(16,185,129,0.3)]'
-            : 'bg-white/[0.08] border-white/[0.12] hover:bg-white/[0.12]'
+            ? 'justify-end bg-emerald-500/80 border-emerald-400/50 shadow-[0_0_14px_rgba(16,185,129,0.3)]'
+            : 'justify-start bg-white/[0.08] border-white/[0.12] hover:bg-white/[0.12]'
         }`}
       >
-        <span
+        <motion.span
+          layout
+          transition={APPLE_SPRING_CONTROL}
           aria-hidden="true"
-          className={`inline-block h-4 w-4 rounded-full bg-slate-50 shadow-sm transition-transform duration-150 motion-reduce:transition-none ${
-            checked ? 'translate-x-5' : 'translate-x-1'
-          }`}
+          className="inline-block h-4 w-4 rounded-full bg-slate-50 shadow-sm group-active:w-5 transition-[width] duration-100 motion-reduce:transition-none"
         />
       </button>
     </div>

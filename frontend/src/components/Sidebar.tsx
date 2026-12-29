@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useModal } from '../context/modalContext';
 import type { ChatSession } from '../types';
 import { buildPath, buildTabRoute } from '../utils/appRoute';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 import {
   ActivityIcon,
   ChartBarIcon,
@@ -168,13 +169,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {mobileOpen && (
-        <div
-          aria-hidden="true"
-          onClick={onCloseMobile}
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
-        />
-      )}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            key="sidebar-scrim"
+            aria-hidden="true"
+            onClick={onCloseMobile}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px] lg:hidden"
+          />
+        )}
+      </AnimatePresence>
       <aside
         aria-label="แถบนำทางด้านข้าง"
         className={cn(
@@ -228,8 +236,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 no-underline transition-colors',
+                  'w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 no-underline',
                   active ? 'bg-[#171717]' : 'hover:bg-[#272727]',
+                  PRESS_FEEDBACK,
                   FOCUS_RING
                 )}
               >
@@ -291,7 +300,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   title="เปลี่ยนรหัสผ่าน"
                   aria-label="เปลี่ยนรหัสผ่าน"
                   className={cn(
-                    'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] transition-colors cursor-pointer',
+                    'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] cursor-pointer',
+                    PRESS_FEEDBACK,
                     FOCUS_RING
                   )}
                 >
@@ -305,7 +315,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   title="ออกจากระบบ"
                   aria-label="ออกจากระบบ"
                   className={cn(
-                    'p-1.5 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer',
+                    'p-1.5 rounded-full text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer',
+                    PRESS_FEEDBACK,
                     FOCUS_RING
                   )}
                 >

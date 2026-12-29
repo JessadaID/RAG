@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ApiError, api, setAdminApiKey } from './api/client';
 import { CloseIcon, MenuIcon } from './components/Icons';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { AlertBanner } from './components/ui/AlertBanner';
 import { useModal } from './context/modalContext';
-import { FOCUS_RING, cn } from './utils/ui';
+import { APPLE_SPRING_POPOVER, FOCUS_RING, PRESS_FEEDBACK, cn } from './utils/ui';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { AuthPage } from './pages/AuthPage';
 import { ChatWorkspacePage } from './pages/ChatWorkspacePage';
@@ -536,108 +537,126 @@ export function App() {
         </main>
       </div>
 
-      {passwordModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="change-password-title"
-        >
-          <form
-            onSubmit={handleChangePasswordSubmit}
-            className="w-full max-w-sm rounded-3xl bg-[#171a21] border border-white/[0.10] p-6 space-y-4 shadow-2xl"
+      <AnimatePresence>
+        {passwordModalOpen && (
+          <motion.div
+            key="cp-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPasswordModalOpen(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[3px] p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="change-password-title"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="change-password-title" className="text-sm font-semibold text-slate-100">
-                เปลี่ยนรหัสผ่าน
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPasswordModalOpen(false)}
-                aria-label="ปิดหน้าต่างเปลี่ยนรหัสผ่าน"
-                className={cn(
-                  'p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer',
-                  FOCUS_RING
-                )}
-              >
-                <CloseIcon className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="cp-current" className="block text-xs font-medium text-slate-300 mb-1">
-                  รหัสผ่านปัจจุบัน
-                </label>
-                <input
-                  id="cp-current"
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
-                  required
-                />
+            <motion.form
+              key="cp-dialog"
+              onSubmit={handleChangePasswordSubmit}
+              initial={{ opacity: 0, scale: 0.95, y: 8, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, scale: 0.96, y: 6, filter: 'blur(4px)' }}
+              transition={APPLE_SPRING_POPOVER}
+              className="w-full max-w-sm rounded-3xl bg-[#171a21]/90 backdrop-blur-xl border border-white/[0.12] p-6 space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="change-password-title" className="text-sm font-semibold text-slate-100">
+                  เปลี่ยนรหัสผ่าน
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  aria-label="ปิดหน้าต่างเปลี่ยนรหัสผ่าน"
+                  className={cn(
+                    'p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer',
+                    PRESS_FEEDBACK,
+                    FOCUS_RING
+                  )}
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
               </div>
-              <div>
-                <label htmlFor="cp-new" className="block text-xs font-medium text-slate-300 mb-1">
-                  รหัสผ่านใหม่
-                </label>
-                <input
-                  id="cp-new"
-                  type="password"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder={`อย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร`}
-                  className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor="cp-confirm" className="block text-xs font-medium text-slate-300 mb-1">
-                  ยืนยันรหัสผ่านใหม่
-                </label>
-                <input
-                  id="cp-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
-                  required
-                />
-              </div>
-            </div>
 
-            {passwordError && <AlertBanner variant="error">{passwordError}</AlertBanner>}
-            {passwordSuccess && <AlertBanner variant="success">{passwordSuccess}</AlertBanner>}
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="cp-current" className="block text-xs font-medium text-slate-300 mb-1">
+                    รหัสผ่านปัจจุบัน
+                  </label>
+                  <input
+                    id="cp-current"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cp-new" className="block text-xs font-medium text-slate-300 mb-1">
+                    รหัสผ่านใหม่
+                  </label>
+                  <input
+                    id="cp-new"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder={`อย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร`}
+                    className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cp-confirm" className="block text-xs font-medium text-slate-300 mb-1">
+                    ยืนยันรหัสผ่านใหม่
+                  </label>
+                  <input
+                    id="cp-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="aurora-input w-full rounded-2xl px-3.5 py-2 text-xs"
+                    required
+                  />
+                </div>
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPasswordModalOpen(false)}
-                className={cn(
-                  'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.10] text-slate-200 text-xs font-medium cursor-pointer',
-                  FOCUS_RING
-                )}
-              >
-                ปิด
-              </button>
-              <button
-                type="submit"
-                disabled={passwordSaving}
-                className={cn(
-                  'px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer',
-                  FOCUS_RING
-                )}
-              >
-                {passwordSaving ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่าน'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              {passwordError && <AlertBanner variant="error">{passwordError}</AlertBanner>}
+              {passwordSuccess && <AlertBanner variant="success">{passwordSuccess}</AlertBanner>}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className={cn(
+                    'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.10] text-slate-200 text-xs font-medium cursor-pointer',
+                    PRESS_FEEDBACK,
+                    FOCUS_RING
+                  )}
+                >
+                  ปิด
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordSaving}
+                  className={cn(
+                    'px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer',
+                    PRESS_FEEDBACK,
+                    FOCUS_RING
+                  )}
+                >
+                  {passwordSaving ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่าน'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

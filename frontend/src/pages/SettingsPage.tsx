@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CollectionSelector } from '../components/CollectionSelector';
@@ -18,7 +19,7 @@ import type {
   SubLLMProvider,
 } from '../types';
 import { readQueryParam, replaceQueryParams } from '../utils/appRoute';
-import { FOCUS_RING, cn } from '../utils/ui';
+import { APPLE_SPRING_CONTROL, FOCUS_RING, PRESS_FEEDBACK, cn } from '../utils/ui';
 
 const MAX_PERCENT = 100;
 const DEFAULT_WEIGHT_PERCENT = 50;
@@ -223,15 +224,11 @@ const HybridWeightBalance: React.FC<{
         </div>
       </div>
 
-      {/* Real-time visual proportion bar */}
-      <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex">
+      {/* Real-time visual proportion bar (compositor-only scaleX) */}
+      <div className="relative h-2 rounded-full bg-emerald-400/90 overflow-hidden">
         <div
-          className="h-full bg-blue-500 transition-[width] duration-150 motion-reduce:transition-none"
-          style={{ width: `${densePct}%` }}
-        />
-        <div
-          className="h-full bg-emerald-400 transition-[width] duration-150 motion-reduce:transition-none"
-          style={{ width: `${lexicalPct}%` }}
+          className="absolute inset-0 bg-blue-500 origin-left transition-transform duration-150 motion-reduce:transition-none"
+          style={{ transform: `scaleX(${densePct / 100})` }}
         />
       </div>
 
@@ -1246,7 +1243,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             disabled={saving || data.overridden_keys.length === 0}
             onClick={() => void handleResetAll()}
             className={cn(
-              'px-5 py-2.5 rounded-full border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-slate-200 text-xs font-medium transition-colors cursor-pointer',
+              'px-5 py-2.5 rounded-full border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-slate-200 text-xs font-medium cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
@@ -1256,7 +1254,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             type="submit"
             disabled={saving}
             className={cn(
-              'px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+              'px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
@@ -1381,14 +1380,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           aria-selected={activeTab === 'collection'}
           onClick={() => setActiveTab('collection')}
           className={cn(
-            'px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer',
-            activeTab === 'collection'
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-300 hover:text-slate-100',
+            'relative px-4 py-1.5 rounded-full text-xs font-medium cursor-pointer',
+            activeTab === 'collection' ? 'text-white' : 'text-slate-300 hover:text-slate-100',
+            PRESS_FEEDBACK,
             FOCUS_RING
           )}
         >
-          ตั้งค่ารายชุดข้อมูล
+          {activeTab === 'collection' && (
+            <motion.span
+              layoutId="settings-mode-pill"
+              transition={APPLE_SPRING_CONTROL}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full bg-blue-600 shadow-sm"
+            />
+          )}
+          <span className="relative z-10">ตั้งค่ารายชุดข้อมูล</span>
         </button>
         <button
           type="button"
@@ -1396,14 +1402,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           aria-selected={activeTab === 'runtime'}
           onClick={() => setActiveTab('runtime')}
           className={cn(
-            'px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer',
-            activeTab === 'runtime'
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-300 hover:text-slate-100',
+            'relative px-4 py-1.5 rounded-full text-xs font-medium cursor-pointer',
+            activeTab === 'runtime' ? 'text-white' : 'text-slate-300 hover:text-slate-100',
+            PRESS_FEEDBACK,
             FOCUS_RING
           )}
         >
-          ตั้งค่าระดับระบบ (Runtime)
+          {activeTab === 'runtime' && (
+            <motion.span
+              layoutId="settings-mode-pill"
+              transition={APPLE_SPRING_CONTROL}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full bg-blue-600 shadow-sm"
+            />
+          )}
+          <span className="relative z-10">ตั้งค่าระดับระบบ (Runtime)</span>
         </button>
       </div>
 

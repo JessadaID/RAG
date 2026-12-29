@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ModalVariant } from '../context/modalContext';
-import { FOCUS_RING, cn, trapFocusInContainer } from '../utils/ui';
+import { APPLE_SPRING_POPOVER, FOCUS_RING, PRESS_FEEDBACK, cn, trapFocusInContainer } from '../utils/ui';
 import {
   CloseIcon,
   ConfirmCircleIcon,
@@ -124,97 +125,112 @@ export const AppModal: React.FC<AppModalProps> = ({
     };
   }, [open, dismissible, onCancel]);
 
-  if (!open) return null;
-
   const resolvedConfirmLabel = confirmLabel ?? config.defaultConfirmLabel;
   const resolvedCancelLabel = cancelLabel ?? config.defaultCancelLabel;
 
   return createPortal(
-    <div
-      onMouseDown={(event) => {
-        if (dismissible && event.target === event.currentTarget) {
-          onCancel();
-        }
-      }}
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 overscroll-contain animate-modal-backdrop"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descriptionId : undefined}
-        className="w-full max-w-md rounded-[20px] bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/70 p-5 overscroll-contain animate-modal-in"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${config.iconContainerClass}`}
-            >
-              <VariantIcon className="w-5 h-5" />
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="app-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onMouseDown={(event) => {
+            if (dismissible && event.target === event.currentTarget) {
+              onCancel();
+            }
+          }}
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[3px] flex items-center justify-center p-4 overscroll-contain"
+        >
+          <motion.div
+            key="app-modal-dialog"
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={description ? descriptionId : undefined}
+            initial={{ opacity: 0, scale: 0.95, y: 8, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.96, y: 6, filter: 'blur(4px)' }}
+            transition={APPLE_SPRING_POPOVER}
+            className="w-full max-w-md rounded-[20px] bg-[#171a21]/90 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] p-5 overscroll-contain"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${config.iconContainerClass}`}
+                >
+                  <VariantIcon className="w-5 h-5" />
+                </div>
+                <h2
+                  id={titleId}
+                  className="text-base font-semibold text-slate-100 leading-snug break-words"
+                >
+                  {title}
+                </h2>
+              </div>
+
+              {dismissible && (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  aria-label="ปิดหน้าต่าง"
+                  className={cn(
+                    'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] cursor-pointer shrink-0',
+                    PRESS_FEEDBACK,
+                    FOCUS_RING
+                  )}
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              )}
             </div>
-            <h2
-              id={titleId}
-              className="text-base font-semibold text-slate-100 leading-snug break-words"
-            >
-              {title}
-            </h2>
-          </div>
 
-          {dismissible && (
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="ปิดหน้าต่าง"
-              className={cn(
-                'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-[#2a2a2a] transition-colors cursor-pointer shrink-0',
-                FOCUS_RING
-              )}
-            >
-              <CloseIcon className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {description && (
-          <p
-            id={descriptionId}
-            className="mt-3 text-sm text-slate-400 leading-relaxed whitespace-pre-line break-words"
-          >
-            {description}
-          </p>
-        )}
-
-        <div className="mt-6 flex items-center justify-end gap-2.5">
-          {config.showCancel && (
-            <button
-              ref={cancelButtonRef}
-              type="button"
-              onClick={onCancel}
-              className={cn(
-                'px-4 py-2 rounded-full bg-[#2a2a2a] hover:bg-[#333333] text-slate-200 text-xs font-medium transition-colors cursor-pointer',
-                FOCUS_RING
-              )}
-            >
-              {resolvedCancelLabel}
-            </button>
-          )}
-
-          <button
-            ref={confirmButtonRef}
-            type="button"
-            onClick={onConfirm}
-            className={cn(
-              'px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer',
-              config.confirmButtonClass,
-              FOCUS_RING
+            {description && (
+              <p
+                id={descriptionId}
+                className="mt-3 text-sm text-slate-400 leading-relaxed whitespace-pre-line break-words"
+              >
+                {description}
+              </p>
             )}
-          >
-            {resolvedConfirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>,
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              {config.showCancel && (
+                <button
+                  ref={cancelButtonRef}
+                  type="button"
+                  onClick={onCancel}
+                  className={cn(
+                    'px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-xs font-medium cursor-pointer',
+                    PRESS_FEEDBACK,
+                    FOCUS_RING
+                  )}
+                >
+                  {resolvedCancelLabel}
+                </button>
+              )}
+
+              <button
+                ref={confirmButtonRef}
+                type="button"
+                onClick={onConfirm}
+                className={cn(
+                  'px-4 py-2 rounded-full text-xs font-medium cursor-pointer',
+                  config.confirmButtonClass,
+                  PRESS_FEEDBACK,
+                  FOCUS_RING
+                )}
+              >
+                {resolvedConfirmLabel}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };

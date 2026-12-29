@@ -1,11 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import { api, type AnalyticsQueryParams } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { DownloadIcon, RefreshIcon } from '../components/Icons';
 import { AlertBanner } from '../components/ui/AlertBanner';
 import type { DailyTrendPoint, DashboardResponse } from '../types';
 import { readQueryParam, replaceQueryParams } from '../utils/appRoute';
-import { FOCUS_RING, cn, formatNumber, formatShortDate } from '../utils/ui';
+import {
+  APPLE_SPRING_CONTROL,
+  FOCUS_RING,
+  PRESS_FEEDBACK,
+  cn,
+  formatNumber,
+  formatShortDate,
+} from '../utils/ui';
 
 const PRESETS: ReadonlyArray<{ label: string; days: number }> = [
   { label: 'วันนี้', days: 1 },
@@ -204,7 +212,8 @@ export const DashboardPage: React.FC = () => {
               api.downloadAnalyticsCsv(queryParams).catch((err: Error) => setError(err.message));
             }}
             className={cn(
-              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
@@ -216,7 +225,8 @@ export const DashboardPage: React.FC = () => {
             onClick={() => void loadDashboard()}
             disabled={loading}
             className={cn(
-              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
@@ -236,14 +246,23 @@ export const DashboardPage: React.FC = () => {
               aria-pressed={daysPreset === preset.days}
               onClick={() => setDaysPreset(preset.days)}
               className={cn(
-                'px-3 py-1.5 rounded-full border transition-colors cursor-pointer',
+                'relative px-3 py-1.5 rounded-full border cursor-pointer',
                 daysPreset === preset.days
-                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                  ? 'border-emerald-400/40 text-emerald-200'
                   : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]',
+                PRESS_FEEDBACK,
                 FOCUS_RING
               )}
             >
-              {preset.label}
+              {daysPreset === preset.days && (
+                <motion.span
+                  layoutId="dashboard-preset-pill"
+                  transition={APPLE_SPRING_CONTROL}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-emerald-500/20"
+                />
+              )}
+              <span className="relative z-10">{preset.label}</span>
             </button>
           ))}
           <button
@@ -251,14 +270,23 @@ export const DashboardPage: React.FC = () => {
             aria-pressed={daysPreset === null}
             onClick={() => setDaysPreset(null)}
             className={cn(
-              'px-3 py-1.5 rounded-full border transition-colors cursor-pointer',
+              'relative px-3 py-1.5 rounded-full border cursor-pointer',
               daysPreset === null
-                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                ? 'border-emerald-400/40 text-emerald-200'
                 : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]',
+              PRESS_FEEDBACK,
               FOCUS_RING
             )}
           >
-            กำหนดเอง
+            {daysPreset === null && (
+              <motion.span
+                layoutId="dashboard-preset-pill"
+                transition={APPLE_SPRING_CONTROL}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-emerald-500/20"
+              />
+            )}
+            <span className="relative z-10">กำหนดเอง</span>
           </button>
         </div>
 
