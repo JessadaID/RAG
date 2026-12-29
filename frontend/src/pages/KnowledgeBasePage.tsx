@@ -136,14 +136,15 @@ const DocumentTableRow: React.FC<DocumentTableRowProps> = ({
             <RefreshIcon className="w-3.5 h-3.5" />
             <span>Re-index</span>
           </button>
-          <a
-            href={api.getDocumentDownloadUrl(doc.id)}
-            className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-slate-200 transition-colors"
+          <button
+            type="button"
+            onClick={() => void api.downloadDocument(doc.id, doc.filename)}
+            className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-slate-200 transition-colors cursor-pointer"
             title="ดาวน์โหลดไฟล์ PDF ต้นฉบับ"
             aria-label={`ดาวน์โหลด ${doc.filename}`}
           >
             <DownloadIcon className="w-3.5 h-3.5" />
-          </a>
+          </button>
           <button
             type="button"
             onClick={() => onDelete(doc)}

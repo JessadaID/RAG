@@ -44,6 +44,9 @@ class _FakeAsyncDBSession:
                 obj.id = uuid4()
             self.messages.append(obj)
 
+    async def flush(self) -> None:
+        return None
+
     async def commit(self) -> None:
         return None
 

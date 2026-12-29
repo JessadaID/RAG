@@ -17,13 +17,13 @@ class LocalStorageService:
 
     def _safe_doc_dir(self, collection_id: UUID | str, document_id: UUID | str) -> Path:
         doc_dir = (self.base_dir / str(collection_id) / str(document_id)).resolve()
-        if not str(doc_dir).startswith(str(self.base_dir)):
+        if not doc_dir.is_relative_to(self.base_dir):
             raise ValidationError("Invalid storage path.")
         return doc_dir
 
     def _safe_collection_dir(self, collection_id: UUID | str) -> Path:
         col_dir = (self.base_dir / str(collection_id)).resolve()
-        if not str(col_dir).startswith(str(self.base_dir)):
+        if not col_dir.is_relative_to(self.base_dir):
             raise ValidationError("Invalid collection storage path.")
         return col_dir
 

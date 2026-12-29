@@ -153,3 +153,23 @@ export const ConfirmCircleIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }
     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.5l2 2 4-4.5" />
   </svg>
 );
+
+export const ChartBarIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M4 19h16M7 16v-5m5 5V6m5 10v-8" />
+  </svg>
+);
+
+export const KeyIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+    <circle cx="8" cy="14" r="4" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M11 11l9-9m-3 3l2.5 2.5M14 8l2 2" />
+  </svg>
+);
+
+export const CopyIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1" />
+  </svg>
+);

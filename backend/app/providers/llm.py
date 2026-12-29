@@ -1,4 +1,4 @@
-"""OpenAI-compatible LLM provider (Groq Cloud or Local Server) with SSE streaming."""
+"""OpenAI-compatible Local/Server LLM provider with SSE streaming."""
 
 import asyncio
 import json
@@ -13,6 +13,7 @@ import httpx
 from app.core.config import Settings
 from app.core.exceptions import ProviderError, RateLimitError
 from app.providers.base import LLMStreamChunk
+from app.providers.common import build_auth_headers, check_openai_models_health
 
 logger = logging.getLogger(__name__)
 
@@ -104,28 +105,20 @@ class ThinkTagFilter:
         return rem
 
 
-class GroqLLMProvider:
-    """Async OpenAI-compatible LLM client (Groq Cloud or Local Server) configured from .env."""
+class OpenAICompatibleLLMProvider:
+    """Async OpenAI-compatible LLM client configured from .env."""
 
     def __init__(self, http_client: httpx.AsyncClient, settings: Settings) -> None:
         self.http_client = http_client
-        self.api_key = settings.effective_llm_api_key
-        self.base_url = settings.effective_llm_api_base_url.rstrip("/")
-        self.default_model = settings.effective_llm_model
-        self.reasoning_effort = settings.effective_llm_reasoning_effort
-        self.rate_limit_max_retries = settings.effective_llm_rate_limit_max_retries
-        self.rate_limit_max_wait_seconds = settings.effective_llm_rate_limit_max_wait_seconds
-
-    def _requires_api_key(self) -> bool:
-        return "api.groq.com" in self.base_url.lower()
+        self.api_key = settings.llm_api_key.strip()
+        self.base_url = settings.llm_api_base_url.strip().rstrip("/")
+        self.default_model = settings.llm_model.strip()
+        self.reasoning_effort = settings.llm_reasoning_effort.strip().lower()
+        self.rate_limit_max_retries = settings.llm_rate_limit_max_retries
+        self.rate_limit_max_wait_seconds = settings.llm_rate_limit_max_wait_seconds
 
     def _headers(self) -> dict[str, str]:
-        if not self.api_key and self._requires_api_key():
-            raise ProviderError("LLM_API_KEY / GROQ_API_KEY is not configured in .env.")
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        return headers
+        return build_auth_headers(self.api_key)
 
     async def stream_chat(
         self,
@@ -136,12 +129,15 @@ class GroqLLMProvider:
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream chat completion tokens from the configured OpenAI-compatible endpoint."""
         target_model = (model or self.default_model).strip()
+        if not self.base_url or not target_model:
+            raise ProviderError("LLM_API_BASE_URL or LLM_MODEL is not configured in .env.")
         payload: dict[str, Any] = {
             "model": target_model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if self.reasoning_effort != "none" and supports_reasoning_effort(target_model):
             payload["reasoning_effort"] = self.reasoning_effort
@@ -187,7 +183,7 @@ class GroqLLMProvider:
                                 preview,
                             )
                         else:
-                            raise RateLimitError(f"Groq rate limit exceeded: {preview}")
+                            raise RateLimitError(f"LLM rate limit exceeded: {preview}")
                     elif response.status_code != 200:
                         body = await response.aread()
                         msg = body.decode("utf-8", "ignore")[:300]
@@ -236,33 +232,13 @@ class GroqLLMProvider:
             yield LLMStreamChunk(delta=tail)
 
     async def health_check(self) -> dict[str, Any]:
-        """Verify LLM credentials (when required) and endpoint reachability."""
-        if not self.api_key and self._requires_api_key():
-            return {
-                "status": "unhealthy",
-                "base_url": self.base_url,
-                "detail": "LLM_API_KEY / GROQ_API_KEY is missing in .env",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/models",
-                headers=self._headers(),
-                timeout=6.0,
-            )
-            if response.status_code == 200:
-                return {
-                    "status": "healthy",
-                    "base_url": self.base_url,
-                    "default_model": self.default_model,
-                }
-            return {
-                "status": "degraded",
-                "base_url": self.base_url,
-                "default_model": self.default_model,
-                "detail": f"HTTP {response.status_code}",
-            }
-        except Exception as exc:
-            return {"status": "unhealthy", "base_url": self.base_url, "detail": str(exc)}
-
-
-OpenAICompatibleLLMProvider = GroqLLMProvider
+        """Verify LLM endpoint reachability and optional credentials."""
+        return await check_openai_models_health(
+            self.http_client,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=self.default_model,
+            model_field="default_model",
+            missing_detail="LLM_API_BASE_URL or LLM_MODEL is missing in .env",
+            timeout=6.0,
+        )

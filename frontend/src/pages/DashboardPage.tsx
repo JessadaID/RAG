@@ -1,0 +1,580 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, type AnalyticsQueryParams } from '../api/client';
+import { AuroraPageShell } from '../components/AuroraPageShell';
+import { DownloadIcon, RefreshIcon } from '../components/Icons';
+import type { DailyTrendPoint, DashboardResponse } from '../types';
+
+const PRESETS: ReadonlyArray<{ label: string; days: number }> = [
+  { label: 'วันนี้', days: 1 },
+  { label: '7 วัน', days: 7 },
+  { label: '30 วัน', days: 30 },
+];
+
+const DailyTrendChart: React.FC<{ data: DailyTrendPoint[] }> = ({ data }) => {
+  if (data.length === 0) {
+    return (
+      <div className="py-10 text-center text-xs text-slate-400">ยังไม่มีข้อมูลในช่วงเวลานี้</div>
+    );
+  }
+  const maxReq = Math.max(1, ...data.map((d) => d.requests));
+  const width = 760;
+  const height = 180;
+  const padX = 28;
+  const padTop = 16;
+  const padBottom = 28;
+  const plotW = width - padX * 2;
+  const plotH = height - padTop - padBottom;
+  const barGap = 4;
+  const barW = Math.max(6, (plotW - barGap * (data.length - 1)) / data.length);
+
+  return (
+    <div className="w-full overflow-x-auto">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[420px] h-48">
+        <defs>
+          <linearGradient id="trendBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#34d399" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.55" />
+          </linearGradient>
+        </defs>
+        <line
+          x1={padX}
+          y1={height - padBottom}
+          x2={width - padX}
+          y2={height - padBottom}
+          stroke="rgba(255,255,255,0.12)"
+          strokeWidth="1"
+        />
+        {data.map((point, idx) => {
+          const barH = Math.max(point.requests > 0 ? 4 : 0, (point.requests / maxReq) * plotH);
+          const x = padX + idx * (barW + barGap);
+          const y = height - padBottom - barH;
+          const showLabel =
+            data.length <= 14 || idx === 0 || idx === data.length - 1 || idx % Math.ceil(data.length / 8) === 0;
+          return (
+            <g key={point.date}>
+              <title>
+                {`${point.date}\nคำถาม: ${point.requests}\nTokens: ${point.total_tokens.toLocaleString()}\nความเร็วเฉลี่ย: ${point.avg_latency_ms} ms\nGuard Blocked: ${point.guard_blocked}\nNo-Context: ${point.no_context}`}
+              </title>
+              <rect
+                x={x}
+                y={y}
+                width={barW}
+                height={barH}
+                rx={Math.min(6, barW / 2)}
+                fill="url(#trendBarGrad)"
+              />
+              {showLabel && (
+                <text
+                  x={x + barW / 2}
+                  y={height - 10}
+                  textAnchor="middle"
+                  fill="rgba(148,163,184,0.85)"
+                  fontSize="10"
+                >
+                  {point.date.slice(5)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+export const DashboardPage: React.FC = () => {
+  const [daysPreset, setDaysPreset] = useState<number | null>(7);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [systemFilter, setSystemFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [collectionFilter, setCollectionFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+
+  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const queryParams: AnalyticsQueryParams = useMemo(() => {
+    const p: AnalyticsQueryParams = {};
+    if (daysPreset !== null) {
+      p.days = daysPreset;
+    } else if (dateFrom && dateTo) {
+      p.date_from = dateFrom;
+      p.date_to = dateTo;
+    } else {
+      p.days = 7;
+    }
+    if (systemFilter) p.system_name = systemFilter;
+    if (branchFilter) p.branch = branchFilter;
+    if (collectionFilter) p.collection_id = collectionFilter;
+    if (sourceFilter) p.source = sourceFilter;
+    return p;
+  }, [daysPreset, dateFrom, dateTo, systemFilter, branchFilter, collectionFilter, sourceFilter]);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getAnalyticsDashboard(queryParams);
+      setData(res);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [queryParams]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAnalyticsDashboard(queryParams)
+      .then((res) => {
+        if (!cancelled) {
+          setData(res);
+          setError(null);
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queryParams]);
+
+  const maxSystemTokens = Math.max(1, ...(data?.by_system.map((s) => s.total_tokens) ?? [1]));
+
+  return (
+    <AuroraPageShell maxWidthClass="max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-100 drop-shadow-[0_2px_16px_rgba(16,185,129,0.14)]">
+            แดชบอร์ดรายงานการใช้งาน
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            ภาพรวมความเร็วในการตอบ, Token แต่ละระบบ, เอกสารยอดนิยม, การใช้งานตามสาขา/พนักงาน และอัตราติด Guardrail
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              api.downloadAnalyticsCsv(queryParams).catch((err: Error) => setError(err.message));
+            }}
+            className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <DownloadIcon className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            disabled={loading}
+            className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RefreshIcon className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>รีเฟรช</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="aurora-glass-card rounded-[22px] p-4 flex flex-wrap items-center gap-3 text-xs">
+        <div className="flex items-center gap-1.5">
+          {PRESETS.map((preset) => (
+            <button
+              key={preset.days}
+              type="button"
+              onClick={() => setDaysPreset(preset.days)}
+              className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${daysPreset === preset.days
+                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]'
+                }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setDaysPreset(null)}
+            className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${daysPreset === null
+              ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+              : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]'
+              }`}
+          >
+            กำหนดเอง
+          </button>
+        </div>
+
+        {daysPreset === null && (
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="aurora-input rounded-xl px-2.5 py-1.5 text-xs"
+            />
+            <span className="text-slate-500">ถึง</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="aurora-input rounded-xl px-2.5 py-1.5 text-xs"
+            />
+          </div>
+        )}
+
+        <select
+          value={systemFilter}
+          onChange={(e) => setSystemFilter(e.target.value)}
+          className="aurora-input rounded-xl px-3 py-1.5 text-xs"
+        >
+          <option value="" className="bg-[#171a21]">ทุกระบบ</option>
+          {(data?.filter_options.systems ?? []).map((s) => (
+            <option key={s} value={s} className="bg-[#171a21]">{s}</option>
+          ))}
+        </select>
+
+        <select
+          value={branchFilter}
+          onChange={(e) => setBranchFilter(e.target.value)}
+          className="aurora-input rounded-xl px-3 py-1.5 text-xs"
+        >
+          <option value="" className="bg-[#171a21]">ทุกสาขา</option>
+          <option value="Web UI" className="bg-[#171a21]">Web UI</option>
+          {(data?.filter_options.branches ?? []).map((b) => (
+            <option key={b} value={b} className="bg-[#171a21]">{b}</option>
+          ))}
+        </select>
+
+        <select
+          value={collectionFilter}
+          onChange={(e) => setCollectionFilter(e.target.value)}
+          className="aurora-input rounded-xl px-3 py-1.5 text-xs"
+        >
+          <option value="" className="bg-[#171a21]">ทุกชุดข้อมูล</option>
+          {(data?.filter_options.collections ?? []).map((c) => (
+            <option key={c.id} value={c.id} className="bg-[#171a21]">{c.name}</option>
+          ))}
+        </select>
+
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+          className="aurora-input rounded-xl px-3 py-1.5 text-xs"
+        >
+          <option value="" className="bg-[#171a21]">ทุกช่องทาง</option>
+          <option value="external_api" className="bg-[#171a21]">External API</option>
+          <option value="web_ui" className="bg-[#171a21]">Web UI</option>
+        </select>
+      </div>
+
+      {error && (
+        <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+          {error}
+        </div>
+      )}
+
+      {!data && loading && (
+        <div className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
+          กำลังโหลดรายงาน...
+        </div>
+      )}
+
+      {data && (
+        <>
+          {/* KPI Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
+              <div className="text-[11px] text-slate-400">คำถามทั้งหมด</div>
+              <div className="text-2xl font-semibold text-slate-100 tabular-nums">
+                {data.summary.total_requests.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                ผู้ใช้งานไม่ซ้ำ {data.summary.unique_employees.toLocaleString()} รหัสพนักงาน
+              </div>
+            </div>
+
+            <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
+              <div className="text-[11px] text-slate-400">ความเร็วเฉลี่ยการตอบ</div>
+              <div className="text-2xl font-semibold text-emerald-300 tabular-nums">
+                {data.summary.avg_latency_ms.toLocaleString()} <span className="text-xs font-normal">ms</span>
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                P50: {data.summary.p50_latency_ms} ms | P95: {data.summary.p95_latency_ms} ms
+              </div>
+            </div>
+
+            <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
+              <div className="text-[11px] text-slate-400">ปริมาณ Token รวม</div>
+              <div className="text-2xl font-semibold text-blue-300 tabular-nums">
+                {data.summary.total_tokens.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                In: {data.summary.total_prompt_tokens.toLocaleString()} | Out:{' '}
+                {data.summary.total_completion_tokens.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
+              <div className="text-[11px] text-slate-400">อัตราการติด Guardrail</div>
+              <div className="text-2xl font-semibold text-amber-300 tabular-nums">
+                {data.summary.guard_blocked_rate}%
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                Blocked: {data.summary.guard_blocked_count} | No-Context: {data.summary.no_context_rate}% ({data.summary.no_context_count})
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Trend */}
+          <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-100">แนวโน้มการใช้งานรายวัน</h2>
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {data.date_from} ถึง {data.date_to}
+              </span>
+            </div>
+            <DailyTrendChart data={data.daily_trend} />
+          </section>
+
+          {/* Token Usage by System */}
+          <section className="aurora-glass-card rounded-[24px] p-6 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-100">ปริมาณการใช้ Token แต่ละระบบ</h2>
+            {data.by_system.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูล</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-[11px] text-slate-400 border-b border-white/[0.08]">
+                    <tr>
+                      <th className="py-2 pr-4">ระบบ</th>
+                      <th className="py-2 pr-4">ช่องทาง</th>
+                      <th className="py-2 pr-4 text-right">คำถาม</th>
+                      <th className="py-2 pr-4 text-right">Prompt</th>
+                      <th className="py-2 pr-4 text-right">Completion</th>
+                      <th className="py-2 pr-4 text-right">รวม Token</th>
+                      <th className="py-2 pr-4 w-36">สัดส่วน</th>
+                      <th className="py-2 text-right">เฉลี่ย (ms)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {data.by_system.map((item) => (
+                      <tr key={`${item.system_name}-${item.source}`}>
+                        <td className="py-2.5 pr-4 font-medium text-slate-100">{item.system_name}</td>
+                        <td className="py-2.5 pr-4 text-slate-400">{item.source}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums">{item.requests.toLocaleString()}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{item.prompt_tokens.toLocaleString()}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{item.completion_tokens.toLocaleString()}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-blue-300">{item.total_tokens.toLocaleString()}</td>
+                        <td className="py-2.5 pr-4">
+                          <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400"
+                              style={{ width: `${Math.max(4, (item.total_tokens / maxSystemTokens) * 100)}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-300">{item.avg_latency_ms}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Top Documents & Popular Questions */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">เอกสารที่ถูกอ้างอิงบ่อยที่สุด</h2>
+              {data.top_documents.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลการอ้างอิง</div>
+              ) : (
+                <div className="space-y-2">
+                  {data.top_documents.map((doc) => (
+                    <div
+                      key={doc.document_id || doc.filename}
+                      className="aurora-glass-panel rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="truncate text-slate-100">{doc.filename}</span>
+                      <span className="shrink-0 text-emerald-300 tabular-nums font-medium">
+                        {doc.citation_count} ครั้ง
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">คำถามยอดฮิต</h2>
+              {data.top_questions.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลคำถาม</div>
+              ) : (
+                <div className="space-y-2">
+                  {data.top_questions.map((q) => (
+                    <div
+                      key={q.question}
+                      className="aurora-glass-panel rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="truncate text-slate-100" title={q.question}>
+                        {q.question}
+                      </span>
+                      <span className="shrink-0 text-blue-300 tabular-nums font-medium">
+                        {q.count} ครั้ง
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Branch Summary & Per-Employee Usage */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-100">การใช้งานแยกตามสาขา</h2>
+                <span className="text-[11px] text-slate-400">คลิกสาขาเพื่อกรองข้อมูล</span>
+              </div>
+              {data.by_branch.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลสาขา</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-[11px] text-slate-400 border-b border-white/[0.08]">
+                      <tr>
+                        <th className="py-2 pr-3">สาขา</th>
+                        <th className="py-2 pr-3 text-right">คำถาม</th>
+                        <th className="py-2 pr-3 text-right">พนักงาน</th>
+                        <th className="py-2 text-right">Token รวม</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {data.by_branch.map((b) => (
+                        <tr
+                          key={b.branch}
+                          onClick={() =>
+                            setBranchFilter((prev) => (prev === b.branch ? '' : b.branch))
+                          }
+                          className={`cursor-pointer transition-colors hover:bg-white/[0.04] ${branchFilter === b.branch ? 'bg-emerald-500/10' : ''
+                            }`}
+                        >
+                          <td className="py-2 pr-3 font-medium text-slate-100">{b.branch}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{b.requests}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{b.unique_employees}</td>
+                          <td className="py-2 text-right tabular-nums text-blue-300">
+                            {b.total_tokens.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">การใช้งานต่อพนักงาน</h2>
+              {data.by_employee.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">ยังไม่มีข้อมูลพนักงาน</div>
+              ) : (
+                <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-[11px] text-slate-400 border-b border-white/[0.08]">
+                      <tr>
+                        <th className="py-2 pr-3">รหัสพนักงาน</th>
+                        <th className="py-2 pr-3">สาขา</th>
+                        <th className="py-2 pr-3 text-right">คำถาม</th>
+                        <th className="py-2 text-right">Token รวม</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {data.by_employee.map((emp) => (
+                        <tr key={`${emp.employee_id}-${emp.branch}`}>
+                          <td className="py-2 pr-3 font-mono text-slate-100">{emp.employee_id}</td>
+                          <td className="py-2 pr-3 text-slate-400">{emp.branch}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{emp.requests}</td>
+                          <td className="py-2 text-right tabular-nums text-blue-300">
+                            {emp.total_tokens.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Guardrail Breakdown & Knowledge Gap Report */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">รายละเอียด Guardrail</h2>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="aurora-glass-panel rounded-xl p-3">
+                  <div className="text-[11px] text-slate-400">Prompt Guard Blocked</div>
+                  <div className="text-lg font-semibold text-amber-300 tabular-nums">
+                    {data.guardrail_breakdown.guard_blocked_rate}% ({data.guardrail_breakdown.guard_blocked_count})
+                  </div>
+                </div>
+                <div className="aurora-glass-panel rounded-xl p-3">
+                  <div className="text-[11px] text-slate-400">No-Context Refusal</div>
+                  <div className="text-lg font-semibold text-slate-200 tabular-nums">
+                    {data.guardrail_breakdown.no_context_rate}% ({data.guardrail_breakdown.no_context_count})
+                  </div>
+                </div>
+              </div>
+              {data.guardrail_breakdown.categories.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {data.guardrail_breakdown.categories.map((cat) => (
+                    <div
+                      key={cat.category}
+                      className="flex items-center justify-between text-xs px-3 py-1.5 rounded-lg bg-white/[0.03]"
+                    >
+                      <span className="text-slate-200">{cat.category}</span>
+                      <span className="text-amber-300 tabular-nums">{cat.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="aurora-glass-card rounded-[24px] p-6 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">
+                Knowledge Gap Report (คำถามที่หาเอกสารไม่เจอ)
+              </h2>
+              {data.knowledge_gaps.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  ยังไม่พบคำถามที่ติด No-Context Refusal
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {data.knowledge_gaps.map((gap) => (
+                    <div
+                      key={gap.question}
+                      className="aurora-glass-panel rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="truncate text-slate-100" title={gap.question}>
+                        {gap.question}
+                      </span>
+                      <span className="shrink-0 text-amber-300 tabular-nums font-medium">
+                        {gap.count} ครั้ง
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+    </AuroraPageShell>
+  );
+};

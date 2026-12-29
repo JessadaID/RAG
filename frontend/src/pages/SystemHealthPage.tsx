@@ -44,7 +44,7 @@ const OverallStatusBanner: React.FC<{ health: SystemHealth }> = ({ health }) => 
     health.arq_worker,
     health.ocr_server,
     health.ollama,
-    health.groq,
+    health.llm,
   ];
   const optionalComponents = [
     health.reranker,
@@ -192,7 +192,7 @@ export const SystemHealthPage: React.FC = () => {
             <HealthCard title="ARQ Worker" component={health.arq_worker} />
             <HealthCard title="OpenThai 2.1 OCR" component={health.ocr_server} />
             <HealthCard title="Ollama (BAAI/bge-m3)" component={health.ollama} />
-            <HealthCard title="Main Answer LLM API" component={health.groq} />
+            <HealthCard title="Local LLM Server API" component={health.llm} />
             <HealthCard title="Query Rewriter LLM" component={health.query_rewriter} />
             <HealthCard title="Contextualizer LLM" component={health.contextualizer} />
             <HealthCard title="Reranker (bge-reranker-v2-m3)" component={health.reranker} />

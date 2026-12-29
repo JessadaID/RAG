@@ -14,6 +14,12 @@ from app.core.config import (
 )
 from app.core.exceptions import ProviderError
 from app.providers.base import QueryRewriteResult, QueryRewriterProvider
+from app.providers.common import (
+    build_auth_headers,
+    check_ollama_model_health,
+    check_openai_models_health,
+    strip_llm_text_noise,
+)
 from app.providers.llm import supports_reasoning_effort
 
 logger = logging.getLogger(__name__)
@@ -33,36 +39,16 @@ Rules:
 6. Output ONLY the rewritten search query text.
    No explanations, no quotes, no prefixes, no markdown."""
 
-_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-_UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
-_CODE_FENCE_RE = re.compile(r"^```(?:text|markdown)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _PREFIX_RE = re.compile(
     r"^(?:rewritten\s+query|standalone\s+question|search\s+query|query|คำค้นหา|คำค้น|คำถาม)\s*:\s*",
     re.IGNORECASE,
 )
-_WHITESPACE_RE = re.compile(r"\s+")
-_WRAPPING_QUOTES = "\"'`“”‘’"
-_HEALTH_CHECK_TIMEOUT_SECONDS = 5.0
 
 
 def sanitize_rewritten_query(raw_output: str, fallback_query: str) -> str:
     """Clean LLM output into a single bounded search query string or fall back safely."""
     fallback = fallback_query.strip()
-    if not raw_output:
-        return fallback
-
-    cleaned = _THINK_BLOCK_RE.sub("", raw_output)
-    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned).strip()
-
-    fence_match = _CODE_FENCE_RE.match(cleaned)
-    if fence_match:
-        cleaned = fence_match.group(1).strip()
-
-    cleaned = _PREFIX_RE.sub("", cleaned).strip()
-    cleaned = cleaned.strip(_WRAPPING_QUOTES).strip()
-    cleaned = _PREFIX_RE.sub("", cleaned).strip()
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
-
+    cleaned = strip_llm_text_noise(raw_output, prefix_re=_PREFIX_RE)
     if not cleaned or len(cleaned) > MAX_REWRITTEN_QUERY_CHARS:
         return fallback
     return cleaned
@@ -138,12 +124,6 @@ class OpenAICompatibleQueryRewriter:
         self.fail_open = settings.query_rewriter_fail_open
         self.max_message_chars = settings.llm_max_history_message_chars
 
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        return headers
-
     def _handle_failure(
         self,
         fallback_query: str,
@@ -196,7 +176,7 @@ class OpenAICompatibleQueryRewriter:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/chat/completions",
-                headers=self._headers(),
+                headers=build_auth_headers(self.api_key),
                 json=payload,
                 timeout=self.timeout_seconds,
             )
@@ -220,42 +200,14 @@ class OpenAICompatibleQueryRewriter:
             return self._handle_failure(raw_question, _elapsed_ms(started), str(exc))
 
     async def health_check(self) -> dict[str, Any]:
-        if not self.base_url or not self.model:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": "QUERY_REWRITER_API_BASE_URL or QUERY_REWRITER_MODEL is missing",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/models",
-                headers=self._headers(),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code == 200:
-                return {
-                    "status": "healthy",
-                    "provider": "openai_compatible",
-                    "base_url": self.base_url,
-                    "model": self.model,
-                }
-            return {
-                "status": "degraded",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": f"HTTP {response.status_code}",
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_openai_models_health(
+            self.http_client,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=self.model,
+            provider="openai_compatible",
+            missing_detail="QUERY_REWRITER_API_BASE_URL or QUERY_REWRITER_MODEL is missing",
+        )
 
 
 class OllamaQueryRewriter:
@@ -274,12 +226,6 @@ class OllamaQueryRewriter:
         self.history_messages = settings.query_rewriter_history_messages
         self.fail_open = settings.query_rewriter_fail_open
         self.max_message_chars = settings.llm_max_history_message_chars
-
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        return headers
 
     def _handle_failure(
         self,
@@ -334,7 +280,7 @@ class OllamaQueryRewriter:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/api/chat",
-                headers=self._headers(),
+                headers=build_auth_headers(self.api_key),
                 json=payload,
                 timeout=self.timeout_seconds,
             )
@@ -356,48 +302,14 @@ class OllamaQueryRewriter:
             return self._handle_failure(raw_question, _elapsed_ms(started), str(exc))
 
     async def health_check(self) -> dict[str, Any]:
-        if not self.base_url or not self.model:
-            return {
-                "status": "unhealthy",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": "QUERY_REWRITER_MODEL is missing",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/api/tags",
-                headers=self._headers(),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code != 200:
-                return {
-                    "status": "unhealthy",
-                    "provider": "ollama",
-                    "base_url": self.base_url,
-                    "model": self.model,
-                    "detail": f"HTTP {response.status_code}",
-                }
-            models = [str(m.get("name", "")) for m in response.json().get("models", [])]
-            target_prefix = self.model.split(":")[0]
-            has_model = any(
-                name == self.model or name.split(":")[0] == target_prefix for name in models
-            )
-            return {
-                "status": "healthy" if has_model else "degraded",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "model_available": has_model,
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_ollama_model_health(
+            self.http_client,
+            base_url=self.base_url,
+            model=self.model,
+            api_key=self.api_key,
+            provider="ollama",
+            missing_detail="QUERY_REWRITER_MODEL is missing",
+        )
 
 
 def create_query_rewriter(

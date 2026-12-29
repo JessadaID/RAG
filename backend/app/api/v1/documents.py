@@ -25,6 +25,21 @@ from app.schemas.document import (
 
 router = APIRouter(tags=["Documents"])
 
+UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
+
+
+async def _read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an uploaded file in chunks and abort as soon as it exceeds max_bytes."""
+    buf = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise ValidationError("PDF exceeds maximum allowed upload size (50 MB).")
+    return bytes(buf)
+
 
 def _to_document_response(doc: Document) -> DocumentResponse:
     return DocumentResponse(
@@ -84,30 +99,17 @@ async def upload_document(
     if not filename or not filename.lower().endswith(".pdf"):
         raise ValidationError("Only .pdf files are supported.")
 
-    data = await file.read()
+    data = await _read_upload_bounded(file, MAX_UPLOAD_SIZE_BYTES)
     if not data:
         raise ValidationError("Uploaded PDF file is empty.")
-    if len(data) > MAX_UPLOAD_SIZE_BYTES:
-        raise ValidationError("PDF exceeds maximum allowed upload size (50 MB).")
     if not data.startswith(b"%PDF"):
         raise ValidationError("Invalid PDF file header.")
 
-    # Auto-replace existing document with the same filename in this collection
-    existing = await session.scalar(
-        select(Document).where(
-            Document.collection_id == collection_id,
-            Document.filename == filename,
-        )
-    )
-    if existing is not None:
-        old_id = existing.id
-        await session.delete(existing)
-        await session.commit()
-        storage.delete_document_dir(collection_id, old_id)
-
     doc_id = uuid4()
+    job_id = f"ingest-{doc_id}"
     pdf_path, sha256_hex, size_bytes = storage.save_pdf_bytes(collection_id, doc_id, data)
 
+    old_id: UUID | None = None
     doc = Document(
         id=doc_id,
         collection_id=collection_id,
@@ -117,14 +119,30 @@ async def upload_document(
         storage_path=str(pdf_path),
         status="queued",
         ocr_engine=settings.ocr_model,
+        arq_job_id=job_id,
     )
-    session.add(doc)
-    await session.commit()
+    try:
+        # Auto-replace existing document with the same filename atomically after disk write.
+        existing = await session.scalar(
+            select(Document).where(
+                Document.collection_id == collection_id,
+                Document.filename == filename,
+            )
+        )
+        if existing is not None:
+            old_id = existing.id
+            await session.delete(existing)
+            await session.flush()
 
-    job = await arq_pool.enqueue_job("ingest_document_job", str(doc_id))
-    job_id = job.job_id if job is not None else f"manual-{doc_id}"
-    doc.arq_job_id = job_id
-    await session.commit()
+        session.add(doc)
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        storage.delete_document_dir(collection_id, doc_id)
+        raise
+
+    if old_id is not None:
+        storage.delete_document_dir(collection_id, old_id)
 
     await progress_store.set_job_progress(
         job_id,
@@ -138,6 +156,25 @@ async def upload_document(
             "error_message": None,
         },
     )
+    try:
+        await arq_pool.enqueue_job("ingest_document_job", str(doc_id), _job_id=job_id)
+    except Exception as exc:
+        doc.status = "failed"
+        doc.error_message = str(exc)
+        await session.commit()
+        await progress_store.set_job_progress(
+            job_id,
+            {
+                "status": "failed",
+                "stage": "failed",
+                "current_page": 0,
+                "total_pages": 0,
+                "percent": 0,
+                "message": "Failed to enqueue ingestion job",
+                "error_message": str(exc),
+            },
+        )
+        raise
 
     return DocumentUploadResponse(
         document_id=doc.id,
@@ -265,17 +302,15 @@ async def reindex_document(
     session: AsyncSession = Depends(get_db),
     arq_pool: ArqRedis = Depends(get_arq_pool),
     progress_store: JobProgressStore = Depends(get_progress_store),
-    settings: Settings = Depends(get_app_settings),
 ) -> DocumentUploadResponse:
     """Enqueue zero-OCR re-chunking & re-embedding from saved DocumentPages."""
     doc = await session.get(Document, document_id)
     if doc is None:
         raise NotFoundError(f"Document {document_id} not found.")
 
+    job_id = f"reindex-{doc.id}-{uuid4().hex[:8]}"
     doc.status = "queued"
     doc.error_message = None
-    job = await arq_pool.enqueue_job("reindex_document_job", str(doc.id))
-    job_id = job.job_id if job is not None else f"reindex-{doc.id}"
     doc.arq_job_id = job_id
     await session.commit()
 
@@ -291,6 +326,26 @@ async def reindex_document(
             "error_message": None,
         },
     )
+    try:
+        await arq_pool.enqueue_job("reindex_document_job", str(doc.id), _job_id=job_id)
+    except Exception as exc:
+        doc.status = "failed"
+        doc.error_message = str(exc)
+        await session.commit()
+        await progress_store.set_job_progress(
+            job_id,
+            {
+                "status": "failed",
+                "stage": "failed",
+                "current_page": 0,
+                "total_pages": doc.page_count,
+                "percent": 0,
+                "message": "Failed to enqueue re-index job",
+                "error_message": str(exc),
+            },
+        )
+        raise
+
     return DocumentUploadResponse(
         document_id=doc.id,
         job_id=job_id,

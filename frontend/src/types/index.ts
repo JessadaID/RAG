@@ -1,5 +1,5 @@
 export interface CollectionSettings {
-  groq_model: string | null;
+  llm_model: string | null;
   temperature: number;
   max_tokens: number;
   top_k: number;
@@ -97,8 +97,8 @@ export interface ChatSessionDetail extends ChatSession {
 }
 
 export interface ModelSettings {
-  groq_default_model: string;
-  groq_available_models: string[];
+  llm_default_model: string;
+  llm_available_models: string[];
   llm_api_base_url: string;
   embedding_model: string;
   embedding_dimension: number;
@@ -130,9 +130,148 @@ export interface SystemHealth {
   arq_worker: ComponentHealth;
   ocr_server: ComponentHealth;
   ollama: ComponentHealth;
-  groq: ComponentHealth;
+  llm: ComponentHealth;
   reranker: ComponentHealth;
   prompt_guard: ComponentHealth;
   query_rewriter: ComponentHealth;
   contextualizer: ComponentHealth;
+}
+
+export interface ApiKeyItem {
+  id: string;
+  name: string;
+  system_name: string;
+  description: string | null;
+  token_prefix: string;
+  allowed_collection_ids: string[] | null;
+  is_active: boolean;
+  expires_at: string | null;
+  last_used_at: string | null;
+  request_count: number;
+  total_tokens: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiKeyCreatePayload {
+  name: string;
+  system_name: string;
+  description?: string | null;
+  allowed_collection_ids?: string[] | null;
+  expires_at?: string | null;
+}
+
+export interface ApiKeyCreatedResponse extends ApiKeyItem {
+  token: string;
+  env_snippet: string;
+  curl_snippet: string;
+}
+
+export interface DashboardSummary {
+  total_requests: number;
+  success_count: number;
+  avg_latency_ms: number;
+  p50_latency_ms: number;
+  p95_latency_ms: number;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_tokens: number;
+  unique_employees: number;
+  guard_blocked_count: number;
+  guard_blocked_rate: number;
+  no_context_count: number;
+  no_context_rate: number;
+  error_count: number;
+  error_rate: number;
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  requests: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  guard_blocked: number;
+  no_context: number;
+}
+
+export interface SystemUsageItem {
+  system_name: string;
+  source: string;
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  guard_blocked_rate: number;
+}
+
+export interface TopDocumentItem {
+  document_id: string;
+  filename: string;
+  citation_count: number;
+  avg_score: number;
+}
+
+export interface TopQuestionItem {
+  question: string;
+  count: number;
+  avg_latency_ms: number;
+  last_asked_at: string;
+}
+
+export interface BranchUsageItem {
+  branch: string;
+  requests: number;
+  unique_employees: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+}
+
+export interface EmployeeUsageItem {
+  employee_id: string;
+  branch: string;
+  requests: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  last_used_at: string;
+}
+
+export interface GuardrailCategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface GuardrailBreakdown {
+  guard_blocked_count: number;
+  guard_blocked_rate: number;
+  no_context_count: number;
+  no_context_rate: number;
+  categories: GuardrailCategoryCount[];
+}
+
+export interface KnowledgeGapItem {
+  question: string;
+  count: number;
+  last_asked_at: string;
+}
+
+export interface DashboardFilterOptions {
+  systems: string[];
+  branches: string[];
+  collections: Array<{ id: string; name: string; slug: string }>;
+}
+
+export interface DashboardResponse {
+  date_from: string;
+  date_to: string;
+  summary: DashboardSummary;
+  daily_trend: DailyTrendPoint[];
+  by_system: SystemUsageItem[];
+  top_documents: TopDocumentItem[];
+  top_questions: TopQuestionItem[];
+  by_branch: BranchUsageItem[];
+  by_employee: EmployeeUsageItem[];
+  guardrail_breakdown: GuardrailBreakdown;
+  knowledge_gaps: KnowledgeGapItem[];
+  filter_options: DashboardFilterOptions;
 }

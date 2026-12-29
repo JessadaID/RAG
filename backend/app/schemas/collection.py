@@ -15,9 +15,9 @@ from app.core.config import (
 
 
 class CollectionSettings(BaseModel):
-    """Per-collection RAG and Groq overrides."""
+    """Per-collection RAG and LLM overrides."""
 
-    groq_model: str | None = None
+    llm_model: str | None = None
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
     max_tokens: int = Field(default=DEFAULT_COLLECTION_MAX_TOKENS, ge=128, le=8192)
     top_k: int = Field(default=DEFAULT_COLLECTION_TOP_K, ge=1, le=20)

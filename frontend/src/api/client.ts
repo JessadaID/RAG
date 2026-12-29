@@ -1,14 +1,71 @@
 import type {
+  ApiKeyCreatedResponse,
+  ApiKeyCreatePayload,
+  ApiKeyItem,
   ChatSession,
   ChatSessionDetail,
   Collection,
   CollectionSettings,
+  DashboardResponse,
   DocumentItem,
   DocumentPage,
   DocumentProgress,
   ModelSettings,
   SystemHealth,
 } from '../types';
+
+export interface AnalyticsQueryParams {
+  days?: number;
+  date_from?: string;
+  date_to?: string;
+  system_name?: string;
+  branch?: string;
+  collection_id?: string;
+  source?: string;
+}
+
+const ADMIN_KEY_STORAGE_KEY = 'rag_admin_api_key';
+
+export function getAdminApiKey(): string {
+  try {
+    const stored = window.sessionStorage.getItem(ADMIN_KEY_STORAGE_KEY);
+    if (stored) return stored;
+  } catch {
+    // ignore storage access issues
+  }
+  return (import.meta.env.VITE_ADMIN_API_KEY as string | undefined)?.trim() ?? '';
+}
+
+export function setAdminApiKey(key: string): void {
+  const cleaned = key.trim();
+  try {
+    if (cleaned) {
+      window.sessionStorage.setItem(ADMIN_KEY_STORAGE_KEY, cleaned);
+    } else {
+      window.sessionStorage.removeItem(ADMIN_KEY_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+function buildAdminHeaders(): Record<string, string> {
+  const key = getAdminApiKey();
+  return key ? { 'X-Admin-Key': key } : {};
+}
+
+function buildAnalyticsSearchParams(params: AnalyticsQueryParams): string {
+  const qs = new URLSearchParams();
+  if (params.days !== undefined) qs.set('days', String(params.days));
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  if (params.system_name) qs.set('system_name', params.system_name);
+  if (params.branch) qs.set('branch', params.branch);
+  if (params.collection_id) qs.set('collection_id', params.collection_id);
+  if (params.source) qs.set('source', params.source);
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
 
 const API_BASE = '/api/v1';
 
@@ -27,6 +84,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...buildAdminHeaders(),
       ...(init?.headers ?? {}),
     },
   });
@@ -44,6 +102,34 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     return undefined as T;
   }
   return (await res.json()) as T;
+}
+
+async function downloadFile(path: string, fallbackFilename: string): Promise<void> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: buildAdminHeaders(),
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const payload = (await res.json()) as { detail?: string };
+      if (payload.detail) detail = payload.detail;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new ApiError(detail, res.status);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fallbackFilename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export const api = {
@@ -81,6 +167,8 @@ export const api = {
   getDocumentPages: (documentId: string) =>
     requestJson<DocumentPage[]>(`/documents/${documentId}/pages`),
   getDocumentDownloadUrl: (documentId: string) => `${API_BASE}/documents/${documentId}/download`,
+  downloadDocument: (documentId: string, filename: string) =>
+    downloadFile(`/documents/${documentId}/download`, filename),
   reindexDocument: (documentId: string) =>
     requestJson<{ document_id: string; job_id: string; status: string }>(
       `/documents/${documentId}/reindex`,
@@ -105,6 +193,46 @@ export const api = {
   // Settings & Health
   getModelSettings: () => requestJson<ModelSettings>('/settings/models'),
   getHealth: () => requestJson<SystemHealth>('/health'),
+
+  // API Keys
+  listApiKeys: () => requestJson<ApiKeyItem[]>('/api-keys'),
+  createApiKey: (data: ApiKeyCreatePayload) =>
+    requestJson<ApiKeyCreatedResponse>('/api-keys', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateApiKey: (
+    id: string,
+    data: {
+      name?: string;
+      system_name?: string;
+      description?: string | null;
+      is_active?: boolean;
+      allowed_collection_ids?: string[] | null;
+      clear_allowed_collections?: boolean;
+      expires_at?: string | null;
+      clear_expires_at?: boolean;
+    }
+  ) =>
+    requestJson<ApiKeyItem>(`/api-keys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteApiKey: (id: string) =>
+    requestJson<void>(`/api-keys/${id}`, { method: 'DELETE' }),
+
+  // Analytics Dashboard
+  getAnalyticsDashboard: (params: AnalyticsQueryParams = {}) =>
+    requestJson<DashboardResponse>(
+      `/analytics/dashboard${buildAnalyticsSearchParams(params)}`
+    ),
+  getAnalyticsExportUrl: (params: AnalyticsQueryParams = {}) =>
+    `${API_BASE}/analytics/export.csv${buildAnalyticsSearchParams(params)}`,
+  downloadAnalyticsCsv: (params: AnalyticsQueryParams = {}) =>
+    downloadFile(
+      `/analytics/export.csv${buildAnalyticsSearchParams(params)}`,
+      'rag-usage-report.csv'
+    ),
 };
 
 export interface SSEHandlers {
@@ -137,7 +265,7 @@ export async function streamChatMessage(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/sessions/${sessionId}/messages/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...buildAdminHeaders() },
     body: JSON.stringify(payload),
     signal,
   });
@@ -168,18 +296,24 @@ export async function streamChatMessage(
       }
     }
     if (dataLines.length === 0) return;
-    const parsed = JSON.parse(dataLines.join('\n'));
-    if (eventName === 'meta') handlers.onMeta?.(parsed);
-    else if (eventName === 'citations') handlers.onCitations?.(parsed);
-    else if (eventName === 'token') handlers.onToken?.(parsed);
-    else if (eventName === 'done') handlers.onDone?.(parsed);
-    else if (eventName === 'error') handlers.onError?.(parsed);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(dataLines.join('\n'));
+    } catch {
+      handlers.onError?.({ detail: 'Received malformed SSE event payload.' });
+      return;
+    }
+    if (eventName === 'meta') handlers.onMeta?.(parsed as Parameters<NonNullable<SSEHandlers['onMeta']>>[0]);
+    else if (eventName === 'citations') handlers.onCitations?.(parsed as { citations: unknown[] });
+    else if (eventName === 'token') handlers.onToken?.(parsed as { delta: string });
+    else if (eventName === 'done') handlers.onDone?.(parsed as Parameters<NonNullable<SSEHandlers['onDone']>>[0]);
+    else if (eventName === 'error') handlers.onError?.(parsed as { detail: string });
   };
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
     let sepIdx = buffer.indexOf('\n\n');
     while (sepIdx !== -1) {
       const frame = buffer.slice(0, sepIdx).trim();
@@ -188,4 +322,6 @@ export async function streamChatMessage(
       sepIdx = buffer.indexOf('\n\n');
     }
   }
+  const trailing = buffer.trim();
+  if (trailing) dispatchFrame(trailing);
 }

@@ -1,4 +1,4 @@
-# Thai RAG System v2 (OpenThai 2.1 OCR Text + pgvector + Redis + Groq)
+# Thai RAG System v2 (OpenThai 2.1 OCR Text + pgvector + ARQ + Local LLM)
 
 Modern Retrieval-Augmented Generation (RAG) workspace engineered for Thai & English PDF documents with distributed HTTP-friendly service boundaries.
 
@@ -6,24 +6,25 @@ Modern Retrieval-Augmented Generation (RAG) workspace engineered for Thai & Engl
 
 - **PDF Reader (OCR):** OpenThai 2.1 OCR Text (`iapp/OpenThai2.1-OCR-Text-20261118` via `ocr_service/` CPU FastAPI microservice, OpenVINO/ONNX Runtime, OpenAI-compatible `/v1/chat/completions` + `/ocr`)
 - **Dense Embedding:** `BAAI/bge-m3` (1024-dim) via Ollama (`bge-m3:latest`)
-- **Vector DB & Relational DB:** PostgreSQL 17 + `pgvector` (HNSW Cosine) + `pg_trgm` + Thai FTS (`pythainlp` `newmm`) + Weighted RRF
-- **Cache & Queue:** Redis 7 (ARQ async ingestion queue + toggleable multi-layer cache via `CACHE_ENABLED`)
+- **Vector DB & Relational DB:** PostgreSQL 17 + `pgvector` (HNSW Cosine) + `pg_trgm` (`<%` GIN index) + Thai FTS (`pythainlp` `newmm`) + Weighted RRF
+- **Queue & Progress:** Redis 7 (`noeviction`) + ARQ async ingestion queue + live job progress store
 - **Storage:** Local Disk (`./storage/{collection_id}/{document_id}/`)
-- **LLM:** Groq Cloud API (models configured via `.env`)
+- **LLM:** OpenAI-compatible Local / Remote Server API configured purely via `.env` (`LLM_API_BASE_URL`, `LLM_MODEL`, optional `LLM_API_KEY`)
 - **Backend:** FastAPI + SQLAlchemy 2.0 Async + Alembic (`uv`)
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS v4 + KaTeX + sanitized HTML table rendering
 
 ## Quick Start
 
 ### 1. Configure `.env`
-Copy `.env.example` to `.env` (or verify existing `.env`) and set `GROQ_API_KEY` and endpoints:
+Copy `.env.example` to `.env` (or verify existing `.env`) and set your LLM server endpoint and optional `ADMIN_API_KEY`:
 ```dotenv
-GROQ_API_KEY=your_key
-GROQ_MODEL=openai/gpt-oss-120b
-GROQ_AVAILABLE_MODELS=openai/gpt-oss-120b,openai/gpt-oss-20b
+LLM_API_BASE_URL=http://localhost:11434/v1
+LLM_API_KEY=
+LLM_MODEL=qwen3:8b
+LLM_AVAILABLE_MODELS=qwen3:8b
+ADMIN_API_KEY=
 OCR_API_BASE_URL=http://localhost:8001/v1
 OCR_MODEL=openthai2.1-ocr-text
-CACHE_ENABLED=true
 ```
 
 ### 2. Ensure Ollama has `bge-m3:latest` (and optional `sileader/qwen3guard:0.6b` for Prompt Guard)
@@ -73,7 +74,7 @@ Then set `OCR_API_BASE_URL=http://<SERVER_IP>:8001/v1` and `OCR_API_KEY=your-sec
 ## Verification Commands
 ```bash
 # Backend lint & unit tests
-cd backend && uv run ruff check app tests ../ocr_service/server.py && uv run pytest -v
+cd backend && uv run ruff check app tests ../ocr_service/server.py ../reranker_service/server.py && uv run pytest -v
 
 # Frontend lint & production build
 cd frontend && npm run lint && npm run build

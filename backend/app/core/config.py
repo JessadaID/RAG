@@ -49,10 +49,11 @@ DEFAULT_EXACT_LEXICAL_TRGM_THRESHOLD = 0.80
 DEFAULT_MIN_RERANKER_SCORE = 0.05
 DEFAULT_MAX_CONTEXT_CHARS = 4500
 DEFAULT_MAX_HISTORY_MESSAGE_CHARS = 600
-DEFAULT_LLM_API_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_GROQ_REASONING_EFFORT = "low"
-DEFAULT_GROQ_RATE_LIMIT_MAX_RETRIES = 2
-DEFAULT_GROQ_RATE_LIMIT_MAX_WAIT_SECONDS = 12.0
+DEFAULT_LLM_API_BASE_URL = "http://localhost:11434/v1"
+DEFAULT_LLM_MODEL = "qwen3:8b"
+DEFAULT_LLM_REASONING_EFFORT = "none"
+DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES = 2
+DEFAULT_LLM_RATE_LIMIT_MAX_WAIT_SECONDS = 12.0
 DEFAULT_QUERY_REWRITER_TEMPERATURE = 0.0
 DEFAULT_QUERY_REWRITER_MAX_TOKENS = 192
 DEFAULT_QUERY_REWRITER_TIMEOUT_SECONDS = 5.0
@@ -95,28 +96,17 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="bge-m3:latest")
     embedding_dimension: int = Field(default=DEFAULT_EMBEDDING_DIMENSION)
 
-    # Main Answer LLM (OpenAI-compatible; falls back to legacy GROQ_* values)
-    llm_api_base_url: str = Field(default="")
+    # Main Answer LLM (OpenAI-compatible server configured via .env)
+    llm_api_base_url: str = Field(default=DEFAULT_LLM_API_BASE_URL)
     llm_api_key: str = Field(default="")
-    llm_model: str = Field(default="")
+    llm_model: str = Field(default=DEFAULT_LLM_MODEL)
     llm_available_models: str = Field(default="")
-    llm_reasoning_effort: str = Field(default="")
-    llm_rate_limit_max_retries: int | None = Field(default=None, ge=0, le=5)
-    llm_rate_limit_max_wait_seconds: float | None = Field(default=None, ge=0.0, le=60.0)
-
-    # Legacy Groq LLM settings (retained as automatic fallbacks for LLM_*)
-    groq_api_key: str = Field(default="")
-    groq_model: str = Field(default="openai/gpt-oss-120b")
-    groq_available_models: str = Field(
-        default="openai/gpt-oss-120b,openai/gpt-oss-20b"
+    llm_reasoning_effort: str = Field(default=DEFAULT_LLM_REASONING_EFFORT)
+    llm_rate_limit_max_retries: int = Field(
+        default=DEFAULT_LLM_RATE_LIMIT_MAX_RETRIES, ge=0, le=5
     )
-    groq_api_base_url: str = Field(default=DEFAULT_LLM_API_BASE_URL)
-    groq_reasoning_effort: str = Field(default=DEFAULT_GROQ_REASONING_EFFORT)
-    groq_rate_limit_max_retries: int = Field(
-        default=DEFAULT_GROQ_RATE_LIMIT_MAX_RETRIES, ge=0, le=5
-    )
-    groq_rate_limit_max_wait_seconds: float = Field(
-        default=DEFAULT_GROQ_RATE_LIMIT_MAX_WAIT_SECONDS, ge=0.0, le=60.0
+    llm_rate_limit_max_wait_seconds: float = Field(
+        default=DEFAULT_LLM_RATE_LIMIT_MAX_WAIT_SECONDS, ge=0.0, le=60.0
     )
 
     # Dedicated Query Rewriter LLM (disabled | openai_compatible | ollama)
@@ -207,6 +197,12 @@ class Settings(BaseSettings):
     )
     contextualizer_fail_open: bool = Field(default=True)
 
+    # Optional Admin API Key protecting non-external management routes
+    admin_api_key: str = Field(default="")
+
+    # External Integration API
+    external_api_public_base_url: str = Field(default="http://localhost:8000")
+
     # CORS
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
 
@@ -214,8 +210,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_reranker_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"disabled", "http", "local"}:
-            raise ValueError("RERANKER_PROVIDER must be one of: disabled, http, local")
+        if normalized not in {"disabled", "http"}:
+            raise ValueError("RERANKER_PROVIDER must be one of: disabled, http")
         return normalized
 
     @field_validator("prompt_guard_provider")
@@ -248,19 +244,11 @@ class Settings(BaseSettings):
             )
         return normalized
 
-    @field_validator("groq_reasoning_effort")
-    @classmethod
-    def validate_groq_reasoning_effort(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in {"low", "medium", "high", "none"}:
-            raise ValueError("GROQ_REASONING_EFFORT must be one of: low, medium, high, none")
-        return normalized
-
     @field_validator("llm_reasoning_effort")
     @classmethod
     def validate_llm_reasoning_effort(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"", "low", "medium", "high", "none"}:
+        if normalized not in {"low", "medium", "high", "none"}:
             raise ValueError("LLM_REASONING_EFFORT must be one of: low, medium, high, none")
         return normalized
 
@@ -285,61 +273,17 @@ class Settings(BaseSettings):
         return normalized
 
     @property
-    def effective_llm_api_base_url(self) -> str:
-        """Return Main Answer LLM base URL preferring LLM_* over legacy GROQ_*."""
-        return (
-            self.llm_api_base_url.strip()
-            or self.groq_api_base_url.strip()
-            or DEFAULT_LLM_API_BASE_URL
-        )
-
-    @property
-    def effective_llm_api_key(self) -> str:
-        """Return Main Answer LLM API key preferring LLM_* over legacy GROQ_*."""
-        return self.llm_api_key.strip() or self.groq_api_key.strip()
-
-    @property
-    def effective_llm_model(self) -> str:
-        """Return Main Answer LLM default model preferring LLM_* over legacy GROQ_*."""
-        return self.llm_model.strip() or self.groq_model.strip()
-
-    @property
-    def effective_llm_available_models_list(self) -> list[str]:
-        """Return ordered unique list of Main Answer LLM models preferring LLM_*."""
-        raw_models = self.llm_available_models.strip() or self.groq_available_models
+    def llm_available_models_list(self) -> list[str]:
+        """Return ordered unique list of Main Answer LLM models from .env."""
         items: list[str] = []
-        for model_name in raw_models.split(","):
+        for model_name in self.llm_available_models.split(","):
             cleaned = model_name.strip()
             if cleaned and cleaned not in items:
                 items.append(cleaned)
-        default_model = self.effective_llm_model
+        default_model = self.llm_model.strip()
         if default_model and default_model not in items:
             items.insert(0, default_model)
         return items
-
-    @property
-    def effective_llm_reasoning_effort(self) -> str:
-        """Return Main Answer LLM reasoning effort preferring LLM_* over legacy GROQ_*."""
-        return (self.llm_reasoning_effort or self.groq_reasoning_effort).strip().lower()
-
-    @property
-    def effective_llm_rate_limit_max_retries(self) -> int:
-        """Return Main Answer LLM 429 retry cap preferring LLM_* over legacy GROQ_*."""
-        if self.llm_rate_limit_max_retries is not None:
-            return self.llm_rate_limit_max_retries
-        return self.groq_rate_limit_max_retries
-
-    @property
-    def effective_llm_rate_limit_max_wait_seconds(self) -> float:
-        """Return Main Answer LLM 429 max wait preferring LLM_* over legacy GROQ_*."""
-        if self.llm_rate_limit_max_wait_seconds is not None:
-            return self.llm_rate_limit_max_wait_seconds
-        return self.groq_rate_limit_max_wait_seconds
-
-    @property
-    def groq_available_models_list(self) -> list[str]:
-        """Backward-compatible alias for effective_llm_available_models_list."""
-        return self.effective_llm_available_models_list
 
     @property
     def cors_origins_list(self) -> list[str]:

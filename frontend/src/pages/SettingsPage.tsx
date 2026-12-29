@@ -22,6 +22,16 @@ const EnvSummaryStrip: React.FC<{ modelSettings: ModelSettings }> = ({
 }) => (
   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
     <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
+      <div className="text-[11px] text-slate-400">LLM Server API</div>
+      <div
+        className="text-slate-100 font-medium truncate"
+        title={modelSettings.llm_api_base_url}
+      >
+        {modelSettings.llm_api_base_url || '-'}
+      </div>
+    </div>
+
+    <div className="aurora-glass-card rounded-[20px] p-4 space-y-1">
       <div className="text-[11px] text-slate-400">ระบบ OCR</div>
       <div className="text-slate-100 font-medium truncate" title={modelSettings.ocr_model}>
         {modelSettings.ocr_model}
@@ -235,8 +245,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const form: CollectionSettings = drafts[activeCollection.id] ?? {
     ...activeCollection.settings,
-    groq_model:
-      activeCollection.settings.groq_model || modelSettings?.groq_default_model || '',
+    llm_model:
+      activeCollection.settings.llm_model || modelSettings?.llm_default_model || '',
   };
 
   const setForm = (next: CollectionSettings) => {
@@ -295,15 +305,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                โมเดล Groq หลัก
+                โมเดล LLM หลัก
               </label>
               <div className="relative">
                 <select
-                  value={form.groq_model ?? ''}
-                  onChange={(e) => setForm({ ...form, groq_model: e.target.value })}
+                  value={form.llm_model ?? ''}
+                  onChange={(e) => setForm({ ...form, llm_model: e.target.value })}
                   className="aurora-input w-full appearance-none rounded-2xl pl-3.5 pr-9 py-2.5 text-xs cursor-pointer"
                 >
-                  {(modelSettings?.groq_available_models ?? []).map((m) => (
+                  {(modelSettings?.llm_available_models ?? []).map((m) => (
                     <option key={m} value={m} className="bg-[#171a21] text-slate-100">
                       {m}
                     </option>

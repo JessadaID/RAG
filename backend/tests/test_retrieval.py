@@ -331,6 +331,9 @@ async def test_retrieval_passes_similarity_thresholds_and_filters_low_rerank_sco
 
     assert "min_vector_similarity" in HYBRID_RRF_SQL.text
     assert "exact_trgm_threshold" in HYBRID_RRF_SQL.text
+    assert ":raw_query <% c.content" in HYBRID_RRF_SQL.text
+    text_cte = HYBRID_RRF_SQL.text.split("text_search AS")[1].split("fused AS")[0]
+    assert "ORDER BY" in text_cte.split("LIMIT :fetch_limit")[0]
 
     # Keep only items >= min_reranker_score (0.05)
     service_partial = RetrievalService(

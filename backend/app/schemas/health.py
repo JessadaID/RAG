@@ -8,8 +8,8 @@ from pydantic import BaseModel
 class ModelSettingsResponse(BaseModel):
     """Runtime model defaults and service configuration read from .env."""
 
-    groq_default_model: str
-    groq_available_models: list[str]
+    llm_default_model: str
+    llm_available_models: list[str]
     llm_api_base_url: str = ""
     embedding_model: str
     embedding_dimension: int
@@ -45,7 +45,7 @@ class SystemHealthResponse(BaseModel):
     arq_worker: ComponentHealth
     ocr_server: ComponentHealth
     ollama: ComponentHealth
-    groq: ComponentHealth
+    llm: ComponentHealth
     reranker: ComponentHealth
     prompt_guard: ComponentHealth
     query_rewriter: ComponentHealth

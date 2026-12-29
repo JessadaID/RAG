@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db, get_storage
@@ -75,7 +76,11 @@ async def create_collection(
         settings_json=payload.settings.model_dump(mode="json"),
     )
     session.add(col)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError(f"Collection slug '{slug}' already exists.") from exc
     await session.refresh(col)
     return _to_response(col, 0)
 

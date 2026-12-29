@@ -3,7 +3,7 @@ import type { NavTab } from '../components/Sidebar';
 
 export type AppRoute =
   | { tab: 'chat'; sessionId: string }
-  | { tab: 'kb' | 'settings' | 'health'; sessionId: '' };
+  | { tab: 'kb' | 'dashboard' | 'api-keys' | 'settings' | 'health'; sessionId: '' };
 
 export interface ParsedAppRoute {
   route: AppRoute;
@@ -24,6 +24,12 @@ export function parseRoute(pathname: string): ParsedAppRoute {
   }
   if (normalized === '/kb') {
     return { route: { tab: 'kb', sessionId: '' }, invalidChatToken: null };
+  }
+  if (normalized === '/dashboard') {
+    return { route: { tab: 'dashboard', sessionId: '' }, invalidChatToken: null };
+  }
+  if (normalized === '/api-keys') {
+    return { route: { tab: 'api-keys', sessionId: '' }, invalidChatToken: null };
   }
   if (normalized === '/settings') {
     return { route: { tab: 'settings', sessionId: '' }, invalidChatToken: null };

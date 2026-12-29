@@ -133,3 +133,42 @@ async def test_ocr_service_openai_vision_and_api_key_auth() -> None:
         )
         assert res.status_code == 200
         assert res.json()["choices"][0]["message"]["content"] == "เอกสารทดสอบภาษาไทย"
+
+
+async def test_ocr_fails_fast_on_4xx_and_retries_on_5xx() -> None:
+    import pytest
+
+    from app.core.config import OCR_MAX_RETRIES
+    from app.core.exceptions import ProviderError
+
+    attempts_401 = 0
+
+    async def handler_401(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts_401
+        _ = request
+        attempts_401 += 1
+        return httpx.Response(401, text="Unauthorized")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_401)) as client:
+        provider = OpenThaiOCRProvider(
+            client, Settings(ocr_api_base_url="http://ocr.local/v1", ocr_model="m")
+        )
+        with pytest.raises(ProviderError, match="rejected page 1"):
+            await provider._ocr_single_page(1, "data:image/png;base64,AAAA")
+    assert attempts_401 == 1
+
+    attempts_500 = 0
+
+    async def handler_500(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts_500
+        _ = request
+        attempts_500 += 1
+        return httpx.Response(500, text="Server error")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_500)) as client:
+        provider = OpenThaiOCRProvider(
+            client, Settings(ocr_api_base_url="http://ocr.local/v1", ocr_model="m")
+        )
+        with pytest.raises(ProviderError, match=f"after {OCR_MAX_RETRIES} attempts"):
+            await provider._ocr_single_page(1, "data:image/png;base64,AAAA")
+    assert attempts_500 == OCR_MAX_RETRIES

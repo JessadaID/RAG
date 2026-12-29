@@ -27,9 +27,9 @@ async def get_model_settings(
         ctx_base_url = settings.ollama_base_url.strip()
 
     return ModelSettingsResponse(
-        groq_default_model=settings.effective_llm_model,
-        groq_available_models=settings.effective_llm_available_models_list,
-        llm_api_base_url=settings.effective_llm_api_base_url,
+        llm_default_model=settings.llm_model.strip(),
+        llm_available_models=settings.llm_available_models_list,
+        llm_api_base_url=settings.llm_api_base_url.strip(),
         embedding_model=settings.embedding_model,
         embedding_dimension=settings.embedding_dimension,
         ocr_model=settings.ocr_model,

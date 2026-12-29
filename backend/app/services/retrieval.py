@@ -56,8 +56,11 @@ HYBRID_RRF_SQL = text(
         WHERE c.collection_id = :collection_id
           AND (
               (:tokenized_query <> '' AND c.tsv @@ websearch_to_tsquery('simple', :tokenized_query))
-              OR word_similarity(:raw_query, c.content) > :trgm_threshold
+              OR (:raw_query <% c.content)
           )
+        ORDER BY
+            ts_rank_cd(c.tsv, websearch_to_tsquery('simple', :tokenized_query)) DESC,
+            word_similarity(:raw_query, c.content) DESC
         LIMIT :fetch_limit
     ),
     fused AS (
@@ -208,6 +211,12 @@ class RetrievalService:
         candidate_limit = fetch_limit
 
         await session.execute(text(f"SET LOCAL hnsw.ef_search = {DEFAULT_HNSW_EF_SEARCH};"))
+        await session.execute(
+            text(
+                f"SET LOCAL pg_trgm.word_similarity_threshold = "
+                f"{DEFAULT_TRGM_SIMILARITY_THRESHOLD:.4f};"
+            )
+        )
         result = await session.execute(
             HYBRID_RRF_SQL,
             {
@@ -215,7 +224,6 @@ class RetrievalService:
                 "query_embedding": vector_literal,
                 "tokenized_query": tokenized_query,
                 "raw_query": cleaned_query,
-                "trgm_threshold": DEFAULT_TRGM_SIMILARITY_THRESHOLD,
                 "min_vector_similarity": self.min_vector_similarity,
                 "exact_trgm_threshold": self.exact_lexical_trgm_threshold,
                 "dense_weight": dense_weight,

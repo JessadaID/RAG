@@ -1,7 +1,7 @@
 [project]
 name = "rag-backend"
 version = "0.1.0"
-description = "Thai RAG backend powered by OpenThai 2.1 OCR, BAAI/bge-m3, PostgreSQL pgvector, Redis ARQ, and Groq"
+description = "Thai RAG backend powered by OpenThai 2.1 OCR, BAAI/bge-m3, PostgreSQL pgvector, Redis ARQ, and Local OpenAI-compatible LLM"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14.0",

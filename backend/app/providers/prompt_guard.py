@@ -8,10 +8,14 @@ import httpx
 
 from app.core.config import DEFAULT_PROMPT_GUARD_MAX_TOKENS, Settings
 from app.providers.base import PromptGuardProvider, PromptGuardResult
+from app.providers.common import (
+    build_auth_headers,
+    check_ollama_model_health,
+    check_openai_models_health,
+)
 
 _SAFETY_RE = re.compile(r"Safety\s*:\s*(Safe|Controversial|Unsafe)", re.IGNORECASE)
 _CATEGORIES_RE = re.compile(r"Categories\s*:\s*(.+)", re.IGNORECASE)
-_HEALTH_CHECK_TIMEOUT_SECONDS = 5.0
 
 
 def parse_qwen3guard_output(
@@ -36,13 +40,6 @@ def parse_qwen3guard_output(
 
     is_safe = level == "safe" or (level == "controversial" and not block_controversial)
     return is_safe, level, tuple(categories)
-
-
-def _auth_headers(api_key: str) -> dict[str, str]:
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    return headers
 
 
 class DisabledPromptGuard:
@@ -87,7 +84,7 @@ class OpenAICompatiblePromptGuardProvider:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/chat/completions",
-                headers=_auth_headers(self.api_key),
+                headers=build_auth_headers(self.api_key),
                 json=payload,
                 timeout=self.timeout_seconds,
             )
@@ -121,42 +118,14 @@ class OpenAICompatiblePromptGuardProvider:
 
     async def health_check(self) -> dict[str, Any]:
         """Verify OpenAI-compatible guard endpoint reachability."""
-        if not self.base_url or not self.model:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": "PROMPT_GUARD_API_BASE_URL or PROMPT_GUARD_MODEL is missing",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/models",
-                headers=_auth_headers(self.api_key),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code == 200:
-                return {
-                    "status": "healthy",
-                    "provider": "openai_compatible",
-                    "base_url": self.base_url,
-                    "model": self.model,
-                }
-            return {
-                "status": "degraded",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": f"HTTP {response.status_code}",
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_openai_models_health(
+            self.http_client,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=self.model,
+            provider="openai_compatible",
+            missing_detail="PROMPT_GUARD_API_BASE_URL or PROMPT_GUARD_MODEL is missing",
+        )
 
 
 class OllamaQwen3GuardProvider:
@@ -193,7 +162,7 @@ class OllamaQwen3GuardProvider:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/api/chat",
-                headers=_auth_headers(self.api_key),
+                headers=build_auth_headers(self.api_key),
                 json=payload,
                 timeout=self.timeout_seconds,
             )
@@ -226,39 +195,14 @@ class OllamaQwen3GuardProvider:
 
     async def health_check(self) -> dict[str, Any]:
         """Verify Ollama reachability and whether the Qwen3Guard model is pulled."""
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/api/tags",
-                headers=_auth_headers(self.api_key),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code != 200:
-                return {
-                    "status": "unhealthy",
-                    "provider": "ollama",
-                    "model": self.model,
-                    "detail": f"HTTP {response.status_code}",
-                }
-            models = [str(m.get("name", "")) for m in response.json().get("models", [])]
-            target_prefix = self.model.split(":")[0]
-            has_model = any(
-                name == self.model or name.split(":")[0] == target_prefix for name in models
-            )
-            return {
-                "status": "healthy" if has_model else "degraded",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "model_available": has_model,
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_ollama_model_health(
+            self.http_client,
+            base_url=self.base_url,
+            model=self.model,
+            api_key=self.api_key,
+            provider="ollama",
+            missing_detail="PROMPT_GUARD_MODEL is missing",
+        )
 
 
 def create_prompt_guard(

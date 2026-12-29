@@ -103,3 +103,4 @@ class WorkerSettings:
     max_tries = 3
     job_timeout = 1800
     poll_delay = 0.5
+    health_check_interval = 30

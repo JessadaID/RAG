@@ -85,8 +85,8 @@ async def create_session(
 
     default_model = (
         payload.model
-        or (col.settings_json or {}).get("groq_model")
-        or settings.effective_llm_model
+        or (col.settings_json or {}).get("llm_model")
+        or settings.llm_model
     )
     chat_session = ChatSession(
         collection_id=collection_id,

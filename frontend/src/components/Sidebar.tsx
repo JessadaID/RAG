@@ -5,8 +5,10 @@ import { buildPath, buildTabRoute } from '../utils/appRoute';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
 import {
   ActivityIcon,
+  ChartBarIcon,
   CreateIcon,
   FolderIcon,
+  KeyIcon,
   SettingsIcon,
   TrashIcon,
 } from './Icons';
@@ -15,7 +17,7 @@ import logo from '../assets/logo.svg';
 const isModifiedClick = (e: React.MouseEvent): boolean =>
   e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 
-export type NavTab = 'chat' | 'kb' | 'settings' | 'health';
+export type NavTab = 'chat' | 'kb' | 'dashboard' | 'api-keys' | 'settings' | 'health';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -33,6 +35,8 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
     { id: 'chat', label: 'แชทใหม่', icon: CreateIcon },
     { id: 'kb', label: 'ฐานความรู้', icon: FolderIcon },
+    { id: 'dashboard', label: 'แดชบอร์ด', icon: ChartBarIcon },
+    { id: 'api-keys', label: 'API Tokens', icon: KeyIcon },
     { id: 'settings', label: 'ตั้งค่า', icon: SettingsIcon },
     { id: 'health', label: 'สถานะระบบ', icon: ActivityIcon },
   ];

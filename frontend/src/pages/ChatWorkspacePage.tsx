@@ -47,8 +47,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
   const [drawerState, setDrawerState] = useState<{
     sessionId: string;
     active: CitationItem | null;
-    all: CitationItem[];
-  }>({ sessionId: '', active: null, all: [] });
+  }>({ sessionId: '', active: null });
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -74,10 +73,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     activeSessionId && drawerState.sessionId === activeSessionId
       ? drawerState.active
       : null;
-  const drawerAllCitations =
-    activeSessionId && drawerState.sessionId === activeSessionId
-      ? drawerState.all
-      : [];
 
   useEffect(() => {
     if (streamSessionIdRef.current && streamSessionIdRef.current !== activeSessionId) {
@@ -145,7 +140,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
     setDrawerState({
       sessionId: activeSessionId,
       active: match,
-      all: msgCitations,
     });
   };
 
@@ -452,8 +446,9 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                                 onClick={() =>
                                   openCitationFromMessage(msg.citations, cit.index)
                                 }
-                                className="px-2 py-0.5 text-[11px] text-slate-300 hover:border-blue-500 hover:text-white cursor-pointer"
+                                className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] text-slate-300 hover:border-blue-500 hover:text-white transition-colors cursor-pointer"
                               >
+                                [{cit.index}] {cit.filename} (หน้า {cit.page_number})
                               </button>
                             ))}
                           </div>
@@ -502,10 +497,6 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
 
       <CitationDrawer
         citation={drawerCitation}
-        allCitations={drawerAllCitations}
-        onSelectCitation={(cit) =>
-          setDrawerState((prev) => ({ ...prev, active: cit }))
-        }
         onClose={() =>
           setDrawerState((prev) => ({ ...prev, active: null }))
         }

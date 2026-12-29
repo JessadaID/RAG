@@ -1,5 +1,6 @@
 """FastAPI application factory and lifespan management."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -17,11 +18,18 @@ from app.core.exceptions import register_exception_handlers
 from app.core.redis import JobProgressStore
 from app.core.storage import LocalStorageService
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize DB engine, Redis ARQ pool/progress store, Local Disk storage, and HTTP client."""
     settings: Settings = get_settings()
+    if not settings.admin_api_key.strip():
+        logger.warning(
+            "ADMIN_API_KEY is unset; management endpoints are unprotected. "
+            "Set ADMIN_API_KEY in .env before exposing beyond localhost."
+        )
     engine, session_factory = create_engine_and_sessionmaker(settings)
     redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
     arq_pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
@@ -53,7 +61,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Thai RAG System API",
         version="2.0.0",
-        description="OpenThai 2.1 OCR Markdown + BAAI/bge-m3 + PostgreSQL pgvector + Redis + Groq",
+        description=(
+            "OpenThai 2.1 OCR + BAAI/bge-m3 + PostgreSQL pgvector + Redis ARQ "
+            "+ OpenAI-compatible Local LLM"
+        ),
         lifespan=lifespan,
     )
     app.add_middleware(

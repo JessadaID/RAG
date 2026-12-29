@@ -6,8 +6,6 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface CitationDrawerProps {
   citation: CitationItem | null;
-  allCitations: CitationItem[];
-  onSelectCitation: (citation: CitationItem) => void;
   onClose: () => void;
 }
 
@@ -46,12 +44,14 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({
               <FileIcon className="w-4 h-4 shrink-0 text-blue-500" />
               <span>{citation.filename}</span>
             </div>
-            <a
-              href={api.getDocumentDownloadUrl(citation.document_id)}
-              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-[#2f2f2f] text-slate-200 hover:bg-[#0f0f0f]"
+            <button
+              type="button"
+              onClick={() => void api.downloadDocument(citation.document_id, citation.filename)}
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-[#2f2f2f] text-slate-200 hover:bg-[#0f0f0f] cursor-pointer"
+              aria-label={`ดาวน์โหลด ${citation.filename}`}
             >
               <DownloadIcon className="w-3.5 h-3.5" />
-            </a>
+            </button>
           </div>
           <div className="text-xs text-slate-400 flex flex-wrap gap-3">
             <span>

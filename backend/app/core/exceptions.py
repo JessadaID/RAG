@@ -36,6 +36,20 @@ class ValidationError(RAGError):
         super().__init__(message, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+class UnauthorizedError(RAGError):
+    """Raised when an API token is missing, invalid, inactive, or expired."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status.HTTP_401_UNAUTHORIZED)
+
+
+class ForbiddenError(RAGError):
+    """Raised when an API token lacks permission to access a resource."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status.HTTP_403_FORBIDDEN)
+
+
 class ProviderError(RAGError):
     """Raised when an external model/OCR/embedding provider fails."""
 

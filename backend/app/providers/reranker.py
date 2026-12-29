@@ -1,4 +1,4 @@
-"""Optional cross-encoder reranker providers (disabled | http | local)."""
+"""Optional cross-encoder reranker providers (disabled | http)."""
 
 from typing import Any
 from urllib.parse import urlsplit

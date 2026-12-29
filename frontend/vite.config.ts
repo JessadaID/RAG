@@ -12,6 +12,5 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
-    allowedHosts: ["statistics-surgeons-store-location.trycloudflare.com"]
   },
 })

@@ -1,7 +1,5 @@
 """Async SQLAlchemy 2.0 database engine and session management."""
 
-from collections.abc import AsyncIterator
-
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,11 +33,3 @@ def create_engine_and_sessionmaker(
         expire_on_commit=False,
     )
     return engine, session_factory
-
-
-async def get_db_session(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[AsyncSession]:
-    """Yield an async database session and close on exit."""
-    async with session_factory() as session:
-        yield session

@@ -6,6 +6,7 @@ import httpx
 
 from app.core.config import DEFAULT_EMBEDDING_BATCH_SIZE, Settings
 from app.core.exceptions import ProviderError
+from app.providers.common import check_ollama_model_health
 
 
 class OllamaEmbeddingProvider:
@@ -66,18 +67,8 @@ class OllamaEmbeddingProvider:
 
     async def health_check(self) -> dict[str, Any]:
         """Check Ollama server status and confirm embedding model presence."""
-        try:
-            response = await self.http_client.get(f"{self.base_url}/api/tags", timeout=5.0)
-            if response.status_code != 200:
-                return {"status": "unhealthy", "detail": f"HTTP {response.status_code}"}
-            models = [m.get("name", "") for m in response.json().get("models", [])]
-            target_prefix = self.model.split(":")[0]
-            has_model = any(name == self.model or name.startswith(target_prefix) for name in models)
-            return {
-                "status": "healthy" if has_model else "degraded",
-                "base_url": self.base_url,
-                "model": self.model,
-                "model_available": has_model,
-            }
-        except Exception as exc:
-            return {"status": "unhealthy", "base_url": self.base_url, "detail": str(exc)}
+        return await check_ollama_model_health(
+            self.http_client,
+            base_url=self.base_url,
+            model=self.model,
+        )

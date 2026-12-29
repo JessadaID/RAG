@@ -26,11 +26,13 @@ from app.providers.base import (
     RerankerProvider,
 )
 from app.providers.embedding import OllamaEmbeddingProvider
-from app.providers.llm import GroqLLMProvider
+from app.providers.llm import OpenAICompatibleLLMProvider
 from app.providers.ocr import OpenThaiOCRProvider
 from app.schemas.health import ComponentHealth, SystemHealthResponse
 
 router = APIRouter(prefix="/health", tags=["Health"])
+
+ARQ_HEALTH_CHECK_KEY = "arq:queue:health-check"
 
 
 @router.get("", response_model=SystemHealthResponse)
@@ -39,7 +41,7 @@ async def system_health(
     redis: Redis = Depends(get_redis),
     ocr_provider: OpenThaiOCRProvider = Depends(get_ocr_provider),
     embedding_provider: OllamaEmbeddingProvider = Depends(get_embedding_provider),
-    llm_provider: GroqLLMProvider = Depends(get_llm_provider),
+    llm_provider: OpenAICompatibleLLMProvider = Depends(get_llm_provider),
     reranker: RerankerProvider = Depends(get_reranker_provider),
     prompt_guard: PromptGuardProvider = Depends(get_prompt_guard_provider),
     query_rewriter: QueryRewriterProvider = Depends(get_query_rewriter_provider),
@@ -64,11 +66,13 @@ async def system_health(
         pong = await redis.ping()
         redis_status = "healthy" if pong else "unhealthy"
         queue_len = await redis.zcard("arq:queue")
-        worker_keys = [k async for k in redis.scan_iter(match="arq:worker-heartbeat*", count=50)]
-        arq_status = "healthy" if worker_keys else "degraded"
+        worker_health_raw = await redis.get(ARQ_HEALTH_CHECK_KEY)
+        worker_alive = bool(worker_health_raw)
+        arq_status = "healthy" if worker_alive else "degraded"
         arq_details = {
             "queued_jobs": int(queue_len or 0),
-            "active_workers": len(worker_keys),
+            "active_workers": 1 if worker_alive else 0,
+            "health_check_key": ARQ_HEALTH_CHECK_KEY,
         }
     except Exception as exc:
         redis_status = "unhealthy"
@@ -79,7 +83,7 @@ async def system_health(
     (
         ocr_info,
         ollama_info,
-        groq_info,
+        llm_info,
         reranker_info,
         guard_info,
         rewriter_info,
@@ -101,9 +105,10 @@ async def system_health(
     statuses = [
         pg_status,
         redis_status,
+        arq_status,
         str(ocr_info.get("status", "unhealthy")),
         str(ollama_info.get("status", "unhealthy")),
-        str(groq_info.get("status", "unhealthy")),
+        str(llm_info.get("status", "unhealthy")),
     ]
     for opt_status in (reranker_status, guard_status, rewriter_status, ctx_status):
         if opt_status != "disabled":
@@ -124,8 +129,8 @@ async def system_health(
         ollama=ComponentHealth(
             status=str(ollama_info.get("status", "unhealthy")), details=ollama_info
         ),
-        groq=ComponentHealth(
-            status=str(groq_info.get("status", "unhealthy")), details=groq_info
+        llm=ComponentHealth(
+            status=str(llm_info.get("status", "unhealthy")), details=llm_info
         ),
         reranker=ComponentHealth(status=reranker_status, details=reranker_info),
         prompt_guard=ComponentHealth(status=guard_status, details=guard_info),

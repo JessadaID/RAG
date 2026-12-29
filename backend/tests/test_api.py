@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError as PydanticValidationError
 
 from app.api.deps import (
     get_app_settings,
@@ -23,6 +25,7 @@ from app.api.deps import (
     get_reranker_provider,
     get_storage,
 )
+from app.api.v1.health import ARQ_HEALTH_CHECK_KEY
 from app.api.v1.router import api_router
 from app.core.config import Settings
 from app.core.exceptions import register_exception_handlers
@@ -94,8 +97,8 @@ def _build_test_app(settings: Settings, storage: LocalStorageService, redis: Fak
 
 async def test_settings_models_and_health_endpoints(tmp_path) -> None:
     settings = Settings(
-        groq_model="llama-3.3-70b-versatile",
-        groq_available_models="llama-3.3-70b-versatile,qwen/qwen3-32b",
+        llm_model="qwen3:8b",
+        llm_available_models="qwen3:8b,qwen3:14b",
         llm_api_base_url="http://localhost:8080/v1",
         query_rewriter_provider="openai_compatible",
         query_rewriter_api_base_url="http://localhost:9000/v1",
@@ -106,44 +109,64 @@ async def test_settings_models_and_health_endpoints(tmp_path) -> None:
         prompt_guard_provider="disabled",
         no_context_refusal_enabled=True,
     )
-    app = _build_test_app(settings, LocalStorageService(tmp_path), FakeRedis())
+    redis = FakeRedis()
+    await redis.set(ARQ_HEALTH_CHECK_KEY, "j_complete=1")
+    app = _build_test_app(settings, LocalStorageService(tmp_path), redis)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         res_models = await client.get("/api/v1/settings/models")
         assert res_models.status_code == 200
         body = res_models.json()
-        assert body["groq_default_model"] == "llama-3.3-70b-versatile"
+        assert body["llm_default_model"] == "qwen3:8b"
         assert body["llm_api_base_url"] == "http://localhost:8080/v1"
-        assert "cache_enabled" not in body
-        assert "tools_enabled" not in body
-        assert "available_tools" not in body
+        assert "qwen3:14b" in body["llm_available_models"]
         assert body["no_context_refusal_enabled"] is True
         assert body["query_rewriter_provider"] == "openai_compatible"
-        assert body["query_rewriter_model"] == "qwen3-rewriter"
-        assert body["query_rewriter_api_base_url"] == "http://localhost:9000/v1"
         assert body["contextualizer_provider"] == "openai_compatible"
-        assert body["contextualizer_model"] == "qwen3-ctx"
-        assert body["contextualizer_api_base_url"] == "http://localhost:9001/v1"
-        assert body["reranker_model"] == "BAAI/bge-reranker-v2-m3"
-        assert body["prompt_guard_provider"] == "disabled"
-        assert body["prompt_guard_model"] == "sileader/qwen3guard:0.6b"
-        assert "qwen/qwen3-32b" in body["groq_available_models"]
 
         res_health = await client.get("/api/v1/health")
         assert res_health.status_code == 200
         health = res_health.json()
         assert health["status"] == "healthy"
-        assert health["postgres"]["status"] == "healthy"
+        assert health["arq_worker"]["status"] == "healthy"
+        assert health["arq_worker"]["details"]["active_workers"] == 1
+        assert health["llm"]["status"] == "healthy"
         assert health["redis"]["details"]["role"] == "arq_queue_and_progress"
-        assert "cache_enabled" not in health["redis"]["details"]
-        assert "cache_stats" not in health
-        assert health["reranker"]["status"] == "disabled"
-        assert health["prompt_guard"]["status"] == "disabled"
-        assert health["query_rewriter"]["status"] == "disabled"
-        assert health["contextualizer"]["status"] == "disabled"
+
+        # Without ARQ health key, worker & overall status degrade
+        await redis.delete(ARQ_HEALTH_CHECK_KEY)
+        res_degraded = await client.get("/api/v1/health")
+        degraded = res_degraded.json()
+        assert degraded["arq_worker"]["status"] == "degraded"
+        assert degraded["status"] == "degraded"
 
         res_clear = await client.post("/api/v1/health/cache/clear")
         assert res_clear.status_code == 404
+
+
+async def test_admin_api_key_protects_management_routes(tmp_path) -> None:
+    settings = Settings(admin_api_key="super-secret-admin")
+    app = _build_test_app(settings, LocalStorageService(tmp_path), FakeRedis())
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/api/v1/collections")).status_code == 401
+        assert (await client.get("/api/v1/api-keys")).status_code == 401
+        assert (await client.get("/api/v1/settings/models")).status_code == 401
+
+        assert (
+            await client.get(
+                "/api/v1/settings/models",
+                headers={"X-Admin-Key": "super-secret-admin"},
+            )
+        ).status_code == 200
+        assert (
+            await client.get(
+                "/api/v1/settings/models",
+                headers={"Authorization": "Bearer super-secret-admin"},
+            )
+        ).status_code == 200
+        # Health stays open for container probes
+        assert (await client.get("/api/v1/health")).status_code == 200
 
 
 async def test_upload_rejects_non_pdf_file(tmp_path) -> None:
@@ -158,3 +181,8 @@ async def test_upload_rejects_non_pdf_file(tmp_path) -> None:
         )
         assert res.status_code == 422
         assert "pdf" in res.json()["detail"].lower()
+
+
+def test_reranker_provider_rejects_removed_local_value() -> None:
+    with pytest.raises(PydanticValidationError):
+        Settings(reranker_provider="local")

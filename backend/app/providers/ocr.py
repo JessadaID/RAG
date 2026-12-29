@@ -31,6 +31,10 @@ _GFM_TABLE_RE = re.compile(r"^\|.+\|\s*$\n^\|[\s:|-]+\|\s*$", re.MULTILINE)
 _MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
 
 
+class _RetryableOCRError(Exception):
+    """Internal marker for transient OCR errors that should be retried."""
+
+
 def normalize_openthai_markdown(text: str) -> str:
     """Normalize Thai Sara Am and strip accidental outer Markdown code fences."""
     if not text:
@@ -122,9 +126,9 @@ class OpenThaiOCRProvider:
                     headers=self._build_headers(),
                     timeout=self.timeout,
                 )
-                if response.status_code >= 500:
+                if response.status_code >= 500 or response.status_code == 429:
                     detail = response.text[:300]
-                    raise ProviderError(
+                    raise _RetryableOCRError(
                         f"OpenThai OCR server returned {response.status_code}: {detail}"
                     )
                 if response.status_code >= 400:
@@ -144,7 +148,7 @@ class OpenThaiOCRProvider:
                     has_math=has_math,
                     duration_ms=duration_ms,
                 )
-            except (httpx.TimeoutException, httpx.TransportError, ProviderError) as exc:
+            except (httpx.TimeoutException, httpx.TransportError, _RetryableOCRError) as exc:
                 last_error = exc
                 if attempt < OCR_MAX_RETRIES:
                     await asyncio.sleep(float(attempt))

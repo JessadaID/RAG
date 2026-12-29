@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api/client';
+import { ApiError, api, setAdminApiKey } from './api/client';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { useModal } from './context/modalContext';
+import { ApiKeysPage } from './pages/ApiKeysPage';
 import { ChatWorkspacePage } from './pages/ChatWorkspacePage';
+import { DashboardPage } from './pages/DashboardPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SystemHealthPage } from './pages/SystemHealthPage';
@@ -25,6 +27,10 @@ export function App() {
   const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [newChatNonce, setNewChatNonce] = useState(0);
+  const [adminAuthRequired, setAdminAuthRequired] = useState(false);
+  const [adminKeyInput, setAdminKeyInput] = useState('');
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
+  const [bootstrapNonce, setBootstrapNonce] = useState(0);
 
   const activeSessionIdRef = useRef<string>(activeSessionId);
   const collectionsRef = useRef<Collection[]>([]);
@@ -71,6 +77,8 @@ export function App() {
       .listCollections()
       .then((list) => {
         if (cancelled) return;
+        setAdminAuthRequired(false);
+        setAdminAuthError(null);
         collectionsRef.current = list;
         setCollections(list);
         if (!activeSessionIdRef.current) {
@@ -80,7 +88,13 @@ export function App() {
           });
         }
       })
-      .catch(() => { });
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setAdminAuthRequired(true);
+          setAdminAuthError(bootstrapNonce > 0 ? 'Admin API Key ไม่ถูกต้อง' : null);
+        }
+      });
     api
       .getModelSettings()
       .then((s) => {
@@ -90,7 +104,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bootstrapNonce]);
 
   useEffect(() => {
     if (!activeCollectionId) return;
@@ -193,6 +207,45 @@ export function App() {
 
   const displayedSessions = activeCollectionId ? sessions : [];
 
+  if (adminAuthRequired) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[#0f0f0f] text-slate-100 p-6">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAdminApiKey(adminKeyInput);
+            setBootstrapNonce((n) => n + 1);
+          }}
+          className="w-full max-w-sm rounded-3xl bg-[#171a21] border border-white/[0.10] p-6 space-y-4"
+        >
+          <div>
+            <h1 className="text-lg font-semibold">ยืนยันสิทธิ์ผู้ดูแลระบบ</h1>
+            <p className="text-xs text-slate-400 mt-1">
+              กรุณากรอก ADMIN_API_KEY เพื่อเข้าใช้งานหน้าจัดการระบบ
+            </p>
+          </div>
+          <input
+            type="password"
+            value={adminKeyInput}
+            onChange={(e) => setAdminKeyInput(e.target.value)}
+            placeholder="ADMIN_API_KEY"
+            autoFocus
+            className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
+          />
+          {adminAuthError && (
+            <div className="text-xs text-red-300">{adminAuthError}</div>
+          )}
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors cursor-pointer"
+          >
+            เข้าสู่ระบบ
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen w-screen flex bg-[#0f0f0f] text-slate-100 overflow-hidden">
       <Sidebar
@@ -228,6 +281,8 @@ export function App() {
             onRefreshCollections={refreshCollections}
           />
         )}
+        {activeTab === 'dashboard' && <DashboardPage />}
+        {activeTab === 'api-keys' && <ApiKeysPage collections={collections} />}
         {activeTab === 'settings' && (
           <SettingsPage
             collections={collections}

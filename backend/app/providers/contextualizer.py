@@ -17,6 +17,12 @@ from app.core.config import (
 )
 from app.core.exceptions import ProviderError
 from app.providers.base import ContextualizeResult, ContextualizerProvider
+from app.providers.common import (
+    build_auth_headers,
+    check_ollama_model_health,
+    check_openai_models_health,
+    strip_llm_text_noise,
+)
 from app.providers.llm import (
     is_hard_request_limit_exceeded,
     parse_retry_after_seconds,
@@ -35,36 +41,18 @@ Rules:
 3. Write in the same language as the chunk (Thai for Thai documents, English for English).
 4. Output ONLY the context sentences. No quotes, no prefixes, no explanations, no markdown."""
 
-_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-_UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
-_CODE_FENCE_RE = re.compile(r"^```(?:text|markdown)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _PREFIX_RE = re.compile(
     r"^(?:context|summary|description|บริบท|สรุปบริบท|คำอธิบาย)\s*:\s*",
     re.IGNORECASE,
 )
 _WHITESPACE_RE = re.compile(r"\s+")
-_WRAPPING_QUOTES = "\"'`“”‘’"
-_HEALTH_CHECK_TIMEOUT_SECONDS = 5.0
 _RETRY_JITTER_MAX_SECONDS = 0.25
 _MAX_OUTLINE_HEADINGS = 20
 
 
 def sanitize_context_summary(raw_output: str) -> str:
     """Strip reasoning tags, formatting noise, and cap length for chunk context summaries."""
-    if not raw_output:
-        return ""
-    cleaned = _THINK_BLOCK_RE.sub("", raw_output)
-    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned).strip()
-
-    fence_match = _CODE_FENCE_RE.match(cleaned)
-    if fence_match:
-        cleaned = fence_match.group(1).strip()
-
-    cleaned = _PREFIX_RE.sub("", cleaned).strip()
-    cleaned = cleaned.strip(_WRAPPING_QUOTES).strip()
-    cleaned = _PREFIX_RE.sub("", cleaned).strip()
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
-
+    cleaned = strip_llm_text_noise(raw_output, prefix_re=_PREFIX_RE)
     if not cleaned:
         return ""
     if len(cleaned) > MAX_CONTEXTUAL_SUMMARY_CHARS:
@@ -144,13 +132,6 @@ def _build_contextualizer_messages(
         {"role": "system", "content": CONTEXTUALIZER_SYSTEM_PROMPT},
         {"role": "user", "content": user_payload},
     ]
-
-
-def _auth_headers(api_key: str) -> dict[str, str]:
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    return headers
 
 
 def _elapsed_ms(started: float) -> int:
@@ -246,7 +227,7 @@ class OpenAICompatibleContextualizer:
             for attempt in range(self.rate_limit_max_retries + 1):
                 response = await self.http_client.post(
                     f"{self.base_url}/chat/completions",
-                    headers=_auth_headers(self.api_key),
+                    headers=build_auth_headers(self.api_key),
                     json=payload,
                     timeout=self.timeout_seconds,
                 )
@@ -307,42 +288,14 @@ class OpenAICompatibleContextualizer:
         return self._handle_failure(_elapsed_ms(started), "Exhausted retry attempts.")
 
     async def health_check(self) -> dict[str, Any]:
-        if not self.base_url or not self.model:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": "CONTEXTUALIZER_API_BASE_URL or CONTEXTUALIZER_MODEL is missing",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/models",
-                headers=_auth_headers(self.api_key),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code == 200:
-                return {
-                    "status": "healthy",
-                    "provider": "openai_compatible",
-                    "base_url": self.base_url,
-                    "model": self.model,
-                }
-            return {
-                "status": "degraded",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": f"HTTP {response.status_code}",
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "openai_compatible",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_openai_models_health(
+            self.http_client,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=self.model,
+            provider="openai_compatible",
+            missing_detail="CONTEXTUALIZER_API_BASE_URL or CONTEXTUALIZER_MODEL is missing",
+        )
 
 
 class OllamaContextualizer:
@@ -412,7 +365,7 @@ class OllamaContextualizer:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/api/chat",
-                headers=_auth_headers(self.api_key),
+                headers=build_auth_headers(self.api_key),
                 json=payload,
                 timeout=self.timeout_seconds,
             )
@@ -442,48 +395,14 @@ class OllamaContextualizer:
             return self._handle_failure(_elapsed_ms(started), str(exc))
 
     async def health_check(self) -> dict[str, Any]:
-        if not self.base_url or not self.model:
-            return {
-                "status": "unhealthy",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": "CONTEXTUALIZER_MODEL is missing",
-            }
-        try:
-            response = await self.http_client.get(
-                f"{self.base_url}/api/tags",
-                headers=_auth_headers(self.api_key),
-                timeout=_HEALTH_CHECK_TIMEOUT_SECONDS,
-            )
-            if response.status_code != 200:
-                return {
-                    "status": "unhealthy",
-                    "provider": "ollama",
-                    "base_url": self.base_url,
-                    "model": self.model,
-                    "detail": f"HTTP {response.status_code}",
-                }
-            models = [str(m.get("name", "")) for m in response.json().get("models", [])]
-            target_prefix = self.model.split(":")[0]
-            has_model = any(
-                name == self.model or name.split(":")[0] == target_prefix for name in models
-            )
-            return {
-                "status": "healthy" if has_model else "degraded",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "model_available": has_model,
-            }
-        except Exception as exc:
-            return {
-                "status": "unhealthy",
-                "provider": "ollama",
-                "base_url": self.base_url,
-                "model": self.model,
-                "detail": str(exc),
-            }
+        return await check_ollama_model_health(
+            self.http_client,
+            base_url=self.base_url,
+            model=self.model,
+            api_key=self.api_key,
+            provider="ollama",
+            missing_detail="CONTEXTUALIZER_MODEL is missing",
+        )
 
 
 def create_contextualizer(
