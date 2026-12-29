@@ -85,6 +85,36 @@ export function buildTabRoute(tab: NavTab): AppRoute {
 }
 
 /**
+ * Read a single query parameter value from the current browser URL.
+ */
+export function readQueryParam(key: string): string {
+  if (typeof window === 'undefined') return '';
+  return new URLSearchParams(window.location.search).get(key) ?? '';
+}
+
+/**
+ * Update URL query parameters in-place without triggering a full navigation.
+ * Pass `null` or empty string to remove a parameter.
+ */
+export function replaceQueryParams(updates: Record<string, string | null>): void {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === null || value === '') {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+  }
+  const qs = params.toString();
+  const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+  const currentUrl = `${window.location.pathname}${window.location.search}`;
+  if (nextUrl !== currentUrl) {
+    window.history.replaceState(null, '', nextUrl);
+  }
+}
+
+/**
  * Sync application route state with browser History API (pushState/replaceState/popstate).
  */
 export function useAppRoute() {

@@ -1,11 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useModal } from '../context/modalContext';
 import type { ChatSession } from '../types';
 import { buildPath, buildTabRoute } from '../utils/appRoute';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
+import { FOCUS_RING, cn } from '../utils/ui';
 import {
   ActivityIcon,
   ChartBarIcon,
+  CloseIcon,
   CreateIcon,
   FolderIcon,
   KeyIcon,
@@ -26,6 +28,8 @@ interface SidebarProps {
   activeSessionId: string;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -70,8 +74,10 @@ const SessionRow: React.FC<SessionRowProps> = ({
 
   return (
     <div
-      className={`text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs transition-colors ${active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
-        }`}
+      className={cn(
+        'session-row-cv text-slate-50 group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full text-xs transition-colors',
+        active ? 'bg-[#171717]' : 'border-transparent hover:bg-[#272727]'
+      )}
     >
       <a
         href={buildPath({ tab: 'chat', sessionId: session.id })}
@@ -80,14 +86,21 @@ const SessionRow: React.FC<SessionRowProps> = ({
           e.preventDefault();
           onSelect(session.id);
         }}
-        className="flex items-center gap-2 min-w-0 flex-1 text-inherit no-underline cursor-pointer focus:outline-none"
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'flex items-center gap-2 min-w-0 flex-1 text-inherit no-underline cursor-pointer rounded-full',
+          FOCUS_RING
+        )}
       >
         <span className="truncate">{session.title}</span>
       </a>
       <button
         type="button"
         onClick={handleDeleteClick}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-400 transition-opacity shrink-0 cursor-pointer"
+        className={cn(
+          'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full text-slate-400 hover:text-red-400 transition-opacity shrink-0 cursor-pointer',
+          FOCUS_RING
+        )}
         title="ลบแชท"
         aria-label={`ลบแชท ${session.title}`}
       >
@@ -104,78 +117,131 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeSessionId,
   onSelectSession,
   onDeleteSession,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
   const groupedSessions = useMemo(
     () => groupSessionsByDate(sessions),
     [sessions]
   );
 
+  useEffect(() => {
+    if (!mobileOpen || !onCloseMobile) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseMobile();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   return (
-    <aside className="w-72 shrink-0 bg-[#1f1f1f] flex flex-col">
-      {/* App Title */}
-      <div className="h-14 px-4 flex items-center gap-2">
-        <img
-          src={logo}
-          alt=""
+    <>
+      {mobileOpen && (
+        <div
           aria-hidden="true"
-          className="h-8 w-10 shrink-0 object-contain brightness-0 invert "
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
         />
-      </div>
-
-      {/* Unified Primary Navigation */}
-      <nav className="p-3 space-y-1.5 border-b border-white/[0.08]" aria-label="เมนูหลัก">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active =
-            item.id === 'chat'
-              ? activeTab === 'chat' && !activeSessionId
-              : activeTab === item.id;
-          return (
-            <a
-              key={item.id}
-              href={buildPath(buildTabRoute(item.id))}
-              onClick={(e) => {
-                if (isModifiedClick(e)) return;
-                e.preventDefault();
-                onSelectTab(item.id);
-              }}
-              className={`w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 no-underline transition-colors ${active ? 'bg-[#171717]' : 'hover:bg-[#272727]'
-                }`}
-            >
-              <Icon className="w-4.5 h-4.5 shrink-0" />
-              <span className="text-slate-50">{item.label}</span>
-            </a>
-          );
-        })}
-      </nav>
-
-      {/* Date-Grouped Chat History */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-4">
-        {sessions.length === 0 ? (
-          <div className="text-xs text-slate-500 px-2 py-6 text-center">
-            ยังไม่มีประวัติแชท
-          </div>
-        ) : (
-          groupedSessions.map((group) => (
-            <section key={group.key} aria-label={group.label}>
-              <div className="px-2 mb-1 text-[11px] font-medium text-slate-50">
-                {group.label}
-              </div>
-              <div className="space-y-0.5">
-                {group.sessions.map((session) => (
-                  <SessionRow
-                    key={session.id}
-                    session={session}
-                    active={activeTab === 'chat' && session.id === activeSessionId}
-                    onSelect={onSelectSession}
-                    onDelete={onDeleteSession}
-                  />
-                ))}
-              </div>
-            </section>
-          ))
+      )}
+      <aside
+        aria-label="แถบนำทางด้านข้าง"
+        className={cn(
+          'w-72 shrink-0 bg-[#1f1f1f] flex flex-col h-full overscroll-contain transition-transform duration-200 motion-reduce:transition-none',
+          'fixed inset-y-0 left-0 z-40 lg:static lg:z-auto lg:translate-x-0',
+          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full pointer-events-none lg:pointer-events-auto'
         )}
-      </div>
-    </aside>
+      >
+        {/* App Title */}
+        <div className="h-14 px-4 flex items-center justify-between gap-2 shrink-0">
+          <img
+            src={logo}
+            alt=""
+            aria-hidden="true"
+            width={40}
+            height={32}
+            className="h-8 w-10 shrink-0 object-contain brightness-0 invert"
+          />
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="ปิดเมนูนำทาง"
+              className={cn(
+                'lg:hidden p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] transition-colors cursor-pointer',
+                FOCUS_RING
+              )}
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Unified Primary Navigation */}
+        <nav className="p-3 space-y-1.5 border-b border-white/[0.08]" aria-label="เมนูหลัก">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.id === 'chat'
+                ? activeTab === 'chat' && !activeSessionId
+                : activeTab === item.id;
+            return (
+              <a
+                key={item.id}
+                href={buildPath(buildTabRoute(item.id))}
+                onClick={(e) => {
+                  if (isModifiedClick(e)) return;
+                  e.preventDefault();
+                  onSelectTab(item.id);
+                  onCloseMobile?.();
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'w-full flex items-center justify-start gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-50 no-underline transition-colors',
+                  active ? 'bg-[#171717]' : 'hover:bg-[#272727]',
+                  FOCUS_RING
+                )}
+              >
+                <Icon className="w-4.5 h-4.5 shrink-0" />
+                <span className="text-slate-50">{item.label}</span>
+              </a>
+            );
+          })}
+        </nav>
+
+        {/* Date-Grouped Chat History */}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-4">
+          {sessions.length === 0 ? (
+            <div className="text-xs text-slate-500 px-2 py-6 text-center">
+              ยังไม่มีประวัติแชท
+            </div>
+          ) : (
+            groupedSessions.map((group) => (
+              <section key={group.key} aria-label={group.label}>
+                <div className="px-2 mb-1 text-[11px] font-medium text-slate-50">
+                  {group.label}
+                </div>
+                <div className="space-y-0.5">
+                  {group.sessions.map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      active={activeTab === 'chat' && session.id === activeSessionId}
+                      onSelect={(id) => {
+                        onSelectSession(id);
+                        onCloseMobile?.();
+                      }}
+                      onDelete={onDeleteSession}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      </aside>
+    </>
   );
 };

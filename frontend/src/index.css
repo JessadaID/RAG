@@ -3,13 +3,94 @@
 
 @theme {
   --font-sans: 'Inter', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+
+  /* Semantic color tokens (Dark Aurora palette) */
+  --color-background: #0f0f0f;
+  --color-foreground: #e2e8f0;
+  --color-surface: #1f1f1f;
+  --color-surface-elevated: #171a21;
+  --color-surface-hover: #272727;
+  --color-card: rgba(23, 26, 33, 0.72);
+  --color-card-foreground: #f1f5f9;
+  --color-primary: #2563eb;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #10b981;
+  --color-accent-foreground: #ecfdf5;
+  --color-muted: #171717;
+  --color-muted-foreground: #94a3b8;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-ring: rgba(52, 211, 153, 0.6);
+
+  /* Radius tokens */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+
+  /* Animation tokens */
+  --animate-popover-up: popover-up-in 140ms ease-out;
+  --animate-modal-backdrop: modal-backdrop-in 140ms ease-out;
+  --animate-modal-in: modal-dialog-in 160ms ease-out;
+
+  @keyframes popover-up-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes modal-backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes modal-dialog-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
 }
 
-body {
-  font-family: var(--font-sans);
-  background-color: #0f0f0f;
-  color: #e2e8f0;
-  margin: 0;
+@layer base {
+  html {
+    color-scheme: dark;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(52, 211, 153, 0.18);
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.session-row-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
 }
 
 ::-webkit-scrollbar {
@@ -155,51 +236,12 @@ body {
   -webkit-mask-image: linear-gradient(to bottom, black 0%, rgba(0, 0, 0, 0.6) 55%, transparent 100%);
 }
 
-@keyframes popover-up-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
+/* Animations are registered in @theme above */
 
-.animate-popover-up {
-  animation: popover-up-in 140ms ease-out;
-}
-
-@keyframes modal-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-modal-backdrop {
-  animation: modal-backdrop-in 140ms ease-out;
-}
-
-@keyframes modal-dialog-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-.animate-modal-in {
-  animation: modal-dialog-in 160ms ease-out;
-}
-
-/* Ambient Aurora background for New Chat welcome screen (pure CSS background-position animation) */
+/* Ambient Aurora background for New Chat welcome screen (compositor-only transform/opacity) */
 .chat-aurora-bg {
+  position: absolute;
+  inset: -12%;
   background-color: #0f0f0f;
   background-image:
     radial-gradient(
@@ -228,13 +270,14 @@ body {
       rgba(49, 46, 129, 0.07) 40%,
       transparent 74%
     );
-  background-size: 160% 160%, 155% 155%, 145% 145%, 150% 150%;
-  background-position: 30% 40%, 60% 58%, 50% 48%, 42% 36%;
   background-repeat: no-repeat;
+  will-change: transform, opacity;
   animation: aurora-bg-flow 26s ease-in-out infinite;
 }
 
 .chat-aurora-ribbons {
+  position: absolute;
+  inset: -12%;
   background-image: linear-gradient(
     112deg,
     transparent 0%,
@@ -249,8 +292,6 @@ body {
     rgba(37, 99, 235, 0.1) 88%,
     transparent 100%
   );
-  background-size: 260% 260%;
-  background-position: 0% 50%;
   background-repeat: no-repeat;
   mix-blend-mode: screen;
   mask-image: radial-gradient(
@@ -265,6 +306,7 @@ body {
     rgba(0, 0, 0, 0.55) 46%,
     transparent 78%
   );
+  will-change: transform, opacity;
   animation: aurora-ribbons-flow 18s ease-in-out infinite;
 }
 
@@ -291,23 +333,28 @@ body {
 @keyframes aurora-bg-flow {
   0%,
   100% {
-    background-position: 30% 40%, 60% 58%, 50% 48%, 42% 36%;
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.95;
   }
   35% {
-    background-position: 64% 54%, 38% 46%, 36% 60%, 58% 48%;
+    transform: translate3d(3%, -2%, 0) scale(1.04);
+    opacity: 1;
   }
   70% {
-    background-position: 44% 62%, 56% 38%, 62% 40%, 34% 56%;
+    transform: translate3d(-2.5%, 2.5%, 0) scale(1.02);
+    opacity: 0.9;
   }
 }
 
 @keyframes aurora-ribbons-flow {
   0%,
   100% {
-    background-position: 0% 50%;
+    transform: translate3d(-4%, 0, 0) scale(1.04);
+    opacity: 0.85;
   }
   50% {
-    background-position: 100% 50%;
+    transform: translate3d(4%, -2%, 0) scale(1.08);
+    opacity: 1;
   }
 }
 
@@ -315,13 +362,18 @@ body {
   .chat-aurora-bg,
   .chat-aurora-ribbons,
   .aurora-bg-subtle,
-  .aurora-ribbons-subtle {
+  .aurora-ribbons-subtle,
+  .animate-popover-up,
+  .animate-modal-backdrop,
+  .animate-modal-in {
     animation: none;
   }
 }
 
 /* Subtle Ambient Aurora & Glassmorphism primitives for secondary content pages */
 .aurora-bg-subtle {
+  position: absolute;
+  inset: -12%;
   background-color: #0f0f0f;
   background-image:
     radial-gradient(
@@ -350,13 +402,14 @@ body {
       rgba(49, 46, 129, 0.04) 40%,
       transparent 74%
     );
-  background-size: 160% 160%, 155% 155%, 145% 145%, 150% 150%;
-  background-position: 30% 40%, 60% 58%, 50% 48%, 42% 36%;
   background-repeat: no-repeat;
+  will-change: transform, opacity;
   animation: aurora-bg-flow 26s ease-in-out infinite;
 }
 
 .aurora-ribbons-subtle {
+  position: absolute;
+  inset: -12%;
   background-image: linear-gradient(
     112deg,
     transparent 0%,
@@ -371,8 +424,6 @@ body {
     rgba(37, 99, 235, 0.05) 88%,
     transparent 100%
   );
-  background-size: 260% 260%;
-  background-position: 0% 50%;
   background-repeat: no-repeat;
   mix-blend-mode: screen;
   mask-image: radial-gradient(
@@ -387,6 +438,7 @@ body {
     rgba(0, 0, 0, 0.45) 46%,
     transparent 78%
   );
+  will-change: transform, opacity;
   animation: aurora-ribbons-flow 18s ease-in-out infinite;
 }
 
@@ -435,10 +487,15 @@ body {
     background-color 150ms ease;
 }
 
-.aurora-input:focus {
+.aurora-input:focus-visible {
   outline: none;
-  border-color: rgba(52, 211, 153, 0.42);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+select.aurora-input option {
+  background-color: #171a21;
+  color: #f1f5f9;
 }
 
 .aurora-range {

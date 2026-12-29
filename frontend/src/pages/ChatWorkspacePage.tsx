@@ -3,6 +3,8 @@ import { ApiError, api, streamChatMessage } from '../api/client';
 import { ChatComposer } from '../components/ChatComposer';
 import { CitationDrawer } from '../components/CitationDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { AlertBanner } from '../components/ui/AlertBanner';
+import { FOCUS_RING, cn } from '../utils/ui';
 import type {
   ChatMessage,
   ChatSession,
@@ -327,7 +329,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               className="chat-aurora-grid pointer-events-none absolute inset-0"
             />
             <div className="relative z-10 w-full flex flex-col items-center">
-              <h1 className="text-4xl tracking-wider font-semibold text-slate-100 mb-13 text-center drop-shadow-[0_2px_16px_rgba(16,185,129,0.15)]">
+              <h1 className="text-3xl sm:text-4xl tracking-wider font-semibold text-slate-100 mb-13 text-center text-balance drop-shadow-[0_2px_16px_rgba(16,185,129,0.15)]">
                 เราจะเริ่มจากตรงไหนก่อนดี
               </h1>
               <ChatComposer
@@ -345,9 +347,9 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                 className="w-full max-w-2xl"
               />
               {error && (
-                <div className="w-full max-w-2xl mt-3 px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
+                <AlertBanner variant="error" className="w-full max-w-2xl mt-3">
                   {error}
-                </div>
+                </AlertBanner>
               )}
             </div>
           </div>
@@ -366,18 +368,21 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
             <div className="flex-1 overflow-y-auto px-6 pt-20 pb-32">
               <div className="max-w-3xl mx-auto space-y-5">
                 {isHydratingSession ? (
-                  <div className="py-20 text-center text-sm text-slate-400">
-                    กำลังโหลดประวัติแชท...
+                  <div role="status" aria-live="polite" className="py-20 text-center text-sm text-slate-400">
+                    กำลังโหลดประวัติแชท…
                   </div>
                 ) : messageState.loadError && messages.length === 0 ? (
                   <div className="py-16 flex flex-col items-center gap-3 text-center">
-                    <p className="text-sm text-red-300">
+                    <p role="alert" className="text-sm text-red-300">
                       ไม่สามารถโหลดประวัติแชทได้ ({messageState.loadError})
                     </p>
                     <button
                       type="button"
                       onClick={() => setRetryNonce((n) => n + 1)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-[#2e2e2e] text-xs text-slate-100 transition-colors cursor-pointer"
+                      className={cn(
+                        'px-3.5 py-1.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-[#2e2e2e] text-xs text-slate-100 transition-colors cursor-pointer',
+                        FOCUS_RING
+                      )}
                     >
                       ลองใหม่
                     </button>
@@ -419,7 +424,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                               </span>
                             )}
                             {msg.latency_ms !== null && (
-                              <span className="shrink-0">{msg.latency_ms} ms</span>
+                              <span className="shrink-0 tabular-nums">{msg.latency_ms}&nbsp;ms</span>
                             )}
                           </div>
                         )}
@@ -429,12 +434,14 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                             {msg.content}
                           </div>
                         ) : (
-                          <MarkdownRenderer
-                            content={msg.content || (streaming ? 'Thinking...' : '')}
-                            onCitationClick={(idx) =>
-                              openCitationFromMessage(msg.citations, idx)
-                            }
-                          />
+                          <div aria-live={streaming && msgIdx === messages.length - 1 ? 'polite' : undefined}>
+                            <MarkdownRenderer
+                              content={msg.content || (streaming ? 'กำลังคิดคำตอบ…' : '')}
+                              onCitationClick={(idx) =>
+                                openCitationFromMessage(msg.citations, idx)
+                              }
+                            />
+                          </div>
                         )}
 
                         {msg.role === 'assistant' && msg.citations.length > 0 && (
@@ -446,7 +453,10 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
                                 onClick={() =>
                                   openCitationFromMessage(msg.citations, cit.index)
                                 }
-                                className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] text-slate-300 hover:border-blue-500 hover:text-white transition-colors cursor-pointer"
+                                className={cn(
+                                  'px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] text-slate-300 hover:border-blue-500 hover:text-white transition-colors cursor-pointer tabular-nums',
+                                  FOCUS_RING
+                                )}
                               >
                                 [{cit.index}] {cit.filename} (หน้า {cit.page_number})
                               </button>
@@ -470,9 +480,7 @@ export const ChatWorkspacePage: React.FC<ChatWorkspacePageProps> = ({
               <div className="relative z-10">
                 {error && (
                   <div className="max-w-3xl w-full mx-auto mb-2 pointer-events-auto">
-                    <div className="px-3 py-2 rounded bg-red-950 border border-red-800 text-xs text-red-200">
-                      {error}
-                    </div>
+                    <AlertBanner variant="error">{error}</AlertBanner>
                   </div>
                 )}
 

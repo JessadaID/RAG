@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type AnalyticsQueryParams } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { DownloadIcon, RefreshIcon } from '../components/Icons';
+import { AlertBanner } from '../components/ui/AlertBanner';
 import type { DailyTrendPoint, DashboardResponse } from '../types';
+import { readQueryParam, replaceQueryParams } from '../utils/appRoute';
+import { FOCUS_RING, cn, formatNumber, formatShortDate } from '../utils/ui';
 
 const PRESETS: ReadonlyArray<{ label: string; days: number }> = [
   { label: 'วันนี้', days: 1 },
@@ -53,7 +56,7 @@ const DailyTrendChart: React.FC<{ data: DailyTrendPoint[] }> = ({ data }) => {
           return (
             <g key={point.date}>
               <title>
-                {`${point.date}\nคำถาม: ${point.requests}\nTokens: ${point.total_tokens.toLocaleString()}\nความเร็วเฉลี่ย: ${point.avg_latency_ms} ms\nGuard Blocked: ${point.guard_blocked}\nNo-Context: ${point.no_context}`}
+                {`${point.date}\nคำถาม: ${formatNumber(point.requests)}\nTokens: ${formatNumber(point.total_tokens)}\nความเร็วเฉลี่ย: ${formatNumber(point.avg_latency_ms)} ms\nGuard Blocked: ${formatNumber(point.guard_blocked)}\nNo-Context: ${formatNumber(point.no_context)}`}
               </title>
               <rect
                 x={x}
@@ -71,7 +74,7 @@ const DailyTrendChart: React.FC<{ data: DailyTrendPoint[] }> = ({ data }) => {
                   fill="rgba(148,163,184,0.85)"
                   fontSize="10"
                 >
-                  {point.date.slice(5)}
+                  {formatShortDate(point.date)}
                 </text>
               )}
             </g>
@@ -82,18 +85,52 @@ const DailyTrendChart: React.FC<{ data: DailyTrendPoint[] }> = ({ data }) => {
   );
 };
 
+function parseInitialDaysPreset(): number | null {
+  const raw = readQueryParam('days');
+  if (raw === 'custom') return null;
+  const parsed = Number(raw);
+  if (parsed === 1 || parsed === 7 || parsed === 30) return parsed;
+  return 7;
+}
+
 export const DashboardPage: React.FC = () => {
-  const [daysPreset, setDaysPreset] = useState<number | null>(7);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [systemFilter, setSystemFilter] = useState('');
-  const [branchFilter, setBranchFilter] = useState('');
-  const [collectionFilter, setCollectionFilter] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('');
+  const [daysPreset, setDaysPreset] = useState<number | null>(() => parseInitialDaysPreset());
+  const [dateFrom, setDateFrom] = useState(() => readQueryParam('from'));
+  const [dateTo, setDateTo] = useState(() => readQueryParam('to'));
+  const [systemFilter, setSystemFilter] = useState(() => readQueryParam('system'));
+  const [branchFilter, setBranchFilter] = useState(() => readQueryParam('branch'));
+  const [collectionFilter, setCollectionFilter] = useState(() => readQueryParam('collection'));
+  const [sourceFilter, setSourceFilter] = useState(() => readQueryParam('source'));
 
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    replaceQueryParams({
+      days: daysPreset === null ? 'custom' : daysPreset === 7 ? null : String(daysPreset),
+      from: daysPreset === null ? dateFrom || null : null,
+      to: daysPreset === null ? dateTo || null : null,
+      system: systemFilter || null,
+      branch: branchFilter || null,
+      collection: collectionFilter || null,
+      source: sourceFilter || null,
+    });
+  }, [daysPreset, dateFrom, dateTo, systemFilter, branchFilter, collectionFilter, sourceFilter]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setDaysPreset(parseInitialDaysPreset());
+      setDateFrom(readQueryParam('from'));
+      setDateTo(readQueryParam('to'));
+      setSystemFilter(readQueryParam('system'));
+      setBranchFilter(readQueryParam('branch'));
+      setCollectionFilter(readQueryParam('collection'));
+      setSourceFilter(readQueryParam('source'));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const queryParams: AnalyticsQueryParams = useMemo(() => {
     const p: AnalyticsQueryParams = {};
@@ -166,7 +203,10 @@ export const DashboardPage: React.FC = () => {
             onClick={() => {
               api.downloadAnalyticsCsv(queryParams).catch((err: Error) => setError(err.message));
             }}
-            className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className={cn(
+              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
             <DownloadIcon className="w-3.5 h-3.5" />
             <span>Export CSV</span>
@@ -175,9 +215,12 @@ export const DashboardPage: React.FC = () => {
             type="button"
             onClick={() => void loadDashboard()}
             disabled={loading}
-            className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className={cn(
+              'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
-            <RefreshIcon className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshIcon className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} />
             <span>รีเฟรช</span>
           </button>
         </div>
@@ -185,27 +228,35 @@ export const DashboardPage: React.FC = () => {
 
       {/* Filters */}
       <div className="aurora-glass-card rounded-[22px] p-4 flex flex-wrap items-center gap-3 text-xs">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {PRESETS.map((preset) => (
             <button
               key={preset.days}
               type="button"
+              aria-pressed={daysPreset === preset.days}
               onClick={() => setDaysPreset(preset.days)}
-              className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${daysPreset === preset.days
-                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]'
-                }`}
+              className={cn(
+                'px-3 py-1.5 rounded-full border transition-colors cursor-pointer',
+                daysPreset === preset.days
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                  : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]',
+                FOCUS_RING
+              )}
             >
               {preset.label}
             </button>
           ))}
           <button
             type="button"
+            aria-pressed={daysPreset === null}
             onClick={() => setDaysPreset(null)}
-            className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${daysPreset === null
-              ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-              : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]'
-              }`}
+            className={cn(
+              'px-3 py-1.5 rounded-full border transition-colors cursor-pointer',
+              daysPreset === null
+                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]',
+              FOCUS_RING
+            )}
           >
             กำหนดเอง
           </button>
@@ -215,6 +266,8 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <input
               type="date"
+              name="date_from"
+              aria-label="วันที่เริ่มต้น"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
               className="aurora-input rounded-xl px-2.5 py-1.5 text-xs"
@@ -222,6 +275,8 @@ export const DashboardPage: React.FC = () => {
             <span className="text-slate-500">ถึง</span>
             <input
               type="date"
+              name="date_to"
+              aria-label="วันที่สิ้นสุด"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
               className="aurora-input rounded-xl px-2.5 py-1.5 text-xs"
@@ -230,6 +285,8 @@ export const DashboardPage: React.FC = () => {
         )}
 
         <select
+          name="system_name"
+          aria-label="กรองตามระบบ"
           value={systemFilter}
           onChange={(e) => setSystemFilter(e.target.value)}
           className="aurora-input rounded-xl px-3 py-1.5 text-xs"
@@ -241,6 +298,8 @@ export const DashboardPage: React.FC = () => {
         </select>
 
         <select
+          name="branch"
+          aria-label="กรองตามสาขา"
           value={branchFilter}
           onChange={(e) => setBranchFilter(e.target.value)}
           className="aurora-input rounded-xl px-3 py-1.5 text-xs"
@@ -253,6 +312,8 @@ export const DashboardPage: React.FC = () => {
         </select>
 
         <select
+          name="collection_id"
+          aria-label="กรองตามชุดข้อมูล"
           value={collectionFilter}
           onChange={(e) => setCollectionFilter(e.target.value)}
           className="aurora-input rounded-xl px-3 py-1.5 text-xs"
@@ -264,6 +325,8 @@ export const DashboardPage: React.FC = () => {
         </select>
 
         <select
+          name="source"
+          aria-label="กรองตามช่องทาง"
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value)}
           className="aurora-input rounded-xl px-3 py-1.5 text-xs"
@@ -274,15 +337,11 @@ export const DashboardPage: React.FC = () => {
         </select>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-          {error}
-        </div>
-      )}
+      {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
       {!data && loading && (
-        <div className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
-          กำลังโหลดรายงาน...
+        <div role="status" aria-live="polite" className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
+          กำลังโหลดรายงาน…
         </div>
       )}
 
@@ -293,31 +352,31 @@ export const DashboardPage: React.FC = () => {
             <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
               <div className="text-[11px] text-slate-400">คำถามทั้งหมด</div>
               <div className="text-2xl font-semibold text-slate-100 tabular-nums">
-                {data.summary.total_requests.toLocaleString()}
+                {formatNumber(data.summary.total_requests)}
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
-                ผู้ใช้งานไม่ซ้ำ {data.summary.unique_employees.toLocaleString()} รหัสพนักงาน
+                ผู้ใช้งานไม่ซ้ำ {formatNumber(data.summary.unique_employees)} รหัสพนักงาน
               </div>
             </div>
 
             <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
               <div className="text-[11px] text-slate-400">ความเร็วเฉลี่ยการตอบ</div>
               <div className="text-2xl font-semibold text-emerald-300 tabular-nums">
-                {data.summary.avg_latency_ms.toLocaleString()} <span className="text-xs font-normal">ms</span>
+                {formatNumber(data.summary.avg_latency_ms)} <span className="text-xs font-normal">ms</span>
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
-                P50: {data.summary.p50_latency_ms} ms | P95: {data.summary.p95_latency_ms} ms
+                P50: {formatNumber(data.summary.p50_latency_ms)}&nbsp;ms | P95: {formatNumber(data.summary.p95_latency_ms)}&nbsp;ms
               </div>
             </div>
 
             <div className="aurora-glass-card rounded-[22px] p-5 space-y-1">
               <div className="text-[11px] text-slate-400">ปริมาณ Token รวม</div>
               <div className="text-2xl font-semibold text-blue-300 tabular-nums">
-                {data.summary.total_tokens.toLocaleString()}
+                {formatNumber(data.summary.total_tokens)}
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
-                In: {data.summary.total_prompt_tokens.toLocaleString()} | Out:{' '}
-                {data.summary.total_completion_tokens.toLocaleString()}
+                In: {formatNumber(data.summary.total_prompt_tokens)} | Out:{' '}
+                {formatNumber(data.summary.total_completion_tokens)}
               </div>
             </div>
 
@@ -368,10 +427,10 @@ export const DashboardPage: React.FC = () => {
                       <tr key={`${item.system_name}-${item.source}`}>
                         <td className="py-2.5 pr-4 font-medium text-slate-100">{item.system_name}</td>
                         <td className="py-2.5 pr-4 text-slate-400">{item.source}</td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums">{item.requests.toLocaleString()}</td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{item.prompt_tokens.toLocaleString()}</td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{item.completion_tokens.toLocaleString()}</td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-blue-300">{item.total_tokens.toLocaleString()}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums">{formatNumber(item.requests)}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{formatNumber(item.prompt_tokens)}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-300">{formatNumber(item.completion_tokens)}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-blue-300">{formatNumber(item.total_tokens)}</td>
                         <td className="py-2.5 pr-4">
                           <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                             <div
@@ -462,17 +521,30 @@ export const DashboardPage: React.FC = () => {
                       {data.by_branch.map((b) => (
                         <tr
                           key={b.branch}
-                          onClick={() =>
-                            setBranchFilter((prev) => (prev === b.branch ? '' : b.branch))
-                          }
-                          className={`cursor-pointer transition-colors hover:bg-white/[0.04] ${branchFilter === b.branch ? 'bg-emerald-500/10' : ''
-                            }`}
+                          className={cn(
+                            'transition-colors hover:bg-white/[0.04]',
+                            branchFilter === b.branch && 'bg-emerald-500/10'
+                          )}
                         >
-                          <td className="py-2 pr-3 font-medium text-slate-100">{b.branch}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{b.requests}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{b.unique_employees}</td>
+                          <td className="py-2 pr-3">
+                            <button
+                              type="button"
+                              aria-pressed={branchFilter === b.branch}
+                              onClick={() =>
+                                setBranchFilter((prev) => (prev === b.branch ? '' : b.branch))
+                              }
+                              className={cn(
+                                'text-left font-medium text-slate-100 hover:text-emerald-300 rounded px-1 -mx-1 transition-colors cursor-pointer',
+                                FOCUS_RING
+                              )}
+                            >
+                              {b.branch}
+                            </button>
+                          </td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(b.requests)}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(b.unique_employees)}</td>
                           <td className="py-2 text-right tabular-nums text-blue-300">
-                            {b.total_tokens.toLocaleString()}
+                            {formatNumber(b.total_tokens)}
                           </td>
                         </tr>
                       ))}
@@ -502,9 +574,9 @@ export const DashboardPage: React.FC = () => {
                         <tr key={`${emp.employee_id}-${emp.branch}`}>
                           <td className="py-2 pr-3 font-mono text-slate-100">{emp.employee_id}</td>
                           <td className="py-2 pr-3 text-slate-400">{emp.branch}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{emp.requests}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(emp.requests)}</td>
                           <td className="py-2 text-right tabular-nums text-blue-300">
-                            {emp.total_tokens.toLocaleString()}
+                            {formatNumber(emp.total_tokens)}
                           </td>
                         </tr>
                       ))}

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, setAdminApiKey } from './api/client';
+import { MenuIcon } from './components/Icons';
 import { Sidebar, type NavTab } from './components/Sidebar';
+import { AlertBanner } from './components/ui/AlertBanner';
 import { useModal } from './context/modalContext';
+import { FOCUS_RING, cn } from './utils/ui';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { ChatWorkspacePage } from './pages/ChatWorkspacePage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -31,6 +34,7 @@ export function App() {
   const [adminKeyInput, setAdminKeyInput] = useState('');
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
   const [bootstrapNonce, setBootstrapNonce] = useState(0);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const activeSessionIdRef = useRef<string>(activeSessionId);
   const collectionsRef = useRef<Collection[]>([]);
@@ -228,25 +232,36 @@ export function App() {
           className="w-full max-w-sm rounded-3xl bg-[#171a21] border border-white/[0.10] p-6 space-y-4"
         >
           <div>
-            <h1 className="text-lg font-semibold">ยืนยันสิทธิ์ผู้ดูแลระบบ</h1>
+            <h1 className="text-lg font-semibold text-balance">ยืนยันสิทธิ์ผู้ดูแลระบบ</h1>
             <p className="text-xs text-slate-400 mt-1">
               กรุณากรอก ADMIN_API_KEY เพื่อเข้าใช้งานหน้าจัดการระบบ
             </p>
           </div>
-          <input
-            type="password"
-            value={adminKeyInput}
-            onChange={(e) => setAdminKeyInput(e.target.value)}
-            placeholder="ADMIN_API_KEY"
-            autoFocus
-            className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
-          />
+          <div>
+            <label htmlFor="admin-api-key" className="block text-xs font-medium text-slate-300 mb-1.5">
+              Admin API Key
+            </label>
+            <input
+              id="admin-api-key"
+              name="admin_api_key"
+              type="password"
+              autoComplete="current-password"
+              spellCheck={false}
+              value={adminKeyInput}
+              onChange={(e) => setAdminKeyInput(e.target.value)}
+              placeholder="ADMIN_API_KEY"
+              className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
+            />
+          </div>
           {adminAuthError && (
-            <div className="text-xs text-red-300">{adminAuthError}</div>
+            <AlertBanner variant="error">{adminAuthError}</AlertBanner>
           )}
           <button
             type="submit"
-            className="w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors cursor-pointer"
+            className={cn(
+              'w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
             เข้าสู่ระบบ
           </button>
@@ -257,6 +272,13 @@ export function App() {
 
   return (
     <div className="h-screen w-screen flex bg-[#0f0f0f] text-slate-100 overflow-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-full focus:bg-emerald-600 focus:text-white focus:text-xs focus:font-medium focus:shadow-lg"
+      >
+        ข้ามไปยังเนื้อหาหลัก
+      </a>
+
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -264,46 +286,68 @@ export function App() {
         activeSessionId={activeSessionId}
         onSelectSession={handleSelectSession}
         onDeleteSession={handleDeleteSession}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 h-full overflow-hidden">
-        {activeTab === 'chat' && (
-          <ChatWorkspacePage
-            collections={collections}
-            activeCollectionId={activeCollectionId}
-            onSelectCollection={handleSelectCollection}
-            onManageCollections={() => handleSelectTab('kb')}
-            sessions={displayedSessions}
-            activeSessionId={activeSessionId}
-            newChatNonce={newChatNonce}
-            onSessionCreated={handleSessionCreated}
-            onSessionLoaded={handleSessionLoaded}
-            onSessionNotFound={handleSessionNotFound}
-            onRefreshSessions={refreshSessions}
-          />
-        )}
-        {activeTab === 'kb' && (
-          <KnowledgeBasePage
-            collections={collections}
-            activeCollectionId={activeCollectionId}
-            onSelectCollection={handleSelectCollection}
-            onRefreshCollections={refreshCollections}
-          />
-        )}
-        {activeTab === 'dashboard' && <DashboardPage />}
-        {activeTab === 'api-keys' && <ApiKeysPage collections={collections} />}
-        {activeTab === 'settings' && (
-          <SettingsPage
-            collections={collections}
-            activeCollectionId={activeCollectionId}
-            onSelectCollection={handleSelectCollection}
-            modelSettings={modelSettings}
-            onRefreshCollections={refreshCollections}
-            onRefreshModelSettings={refreshModelSettings}
-          />
-        )}
-        {activeTab === 'health' && <SystemHealthPage />}
-      </main>
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        <div className="lg:hidden h-12 shrink-0 px-3 bg-[#171717] border-b border-white/[0.08] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="เปิดเมนูนำทาง"
+            aria-expanded={mobileSidebarOpen}
+            className={cn(
+              'p-2 rounded-full text-slate-200 hover:bg-white/[0.08] transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
+          >
+            <MenuIcon className="w-5 h-5" />
+          </button>
+          <span className="text-xs font-semibold text-slate-100 truncate">
+            Thai RAG Workspace
+          </span>
+        </div>
+
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 min-h-0 overflow-hidden focus:outline-none">
+          {activeTab === 'chat' && (
+            <ChatWorkspacePage
+              collections={collections}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={handleSelectCollection}
+              onManageCollections={() => handleSelectTab('kb')}
+              sessions={displayedSessions}
+              activeSessionId={activeSessionId}
+              newChatNonce={newChatNonce}
+              onSessionCreated={handleSessionCreated}
+              onSessionLoaded={handleSessionLoaded}
+              onSessionNotFound={handleSessionNotFound}
+              onRefreshSessions={refreshSessions}
+            />
+          )}
+          {activeTab === 'kb' && (
+            <KnowledgeBasePage
+              collections={collections}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={handleSelectCollection}
+              onRefreshCollections={refreshCollections}
+            />
+          )}
+          {activeTab === 'dashboard' && <DashboardPage />}
+          {activeTab === 'api-keys' && <ApiKeysPage collections={collections} />}
+          {activeTab === 'settings' && (
+            <SettingsPage
+              collections={collections}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={handleSelectCollection}
+              modelSettings={modelSettings}
+              onRefreshCollections={refreshCollections}
+              onRefreshModelSettings={refreshModelSettings}
+            />
+          )}
+          {activeTab === 'health' && <SystemHealthPage />}
+        </main>
+      </div>
     </div>
   );
 }

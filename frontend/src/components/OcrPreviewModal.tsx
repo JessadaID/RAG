@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import { useModal } from '../context/modalContext';
 import type { DocumentItem, DocumentPage, DocumentPageUpdateItem } from '../types';
+import { FOCUS_RING, cn, trapFocusInContainer } from '../utils/ui';
 import { CloseIcon } from './Icons';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
@@ -41,6 +42,16 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
     message: string;
   } | null>(null);
   const imageCacheRef = useRef<Map<number, string>>(new Map());
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const previousActive = window.document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+    return () => {
+      previousActive?.focus?.();
+    };
+  }, []);
 
   useEffect(() => {
     const cache = imageCacheRef.current;
@@ -149,11 +160,25 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
       if (event.key === 'Escape') {
         event.preventDefault();
         void handleRequestClose();
+        return;
+      }
+      if (event.key === 'Tab') {
+        trapFocusInContainer(dialogRef.current, event);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleRequestClose]);
+
+  useEffect(() => {
+    if (dirtyPageNumbers.size === 0) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirtyPageNumbers.size]);
 
   const isPendingReview = document.status === 'pending_review';
   const activePage = pages.find((p) => p.page_number === selectedPage) ?? pages[0];
@@ -190,7 +215,7 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
   };
 
   const saveLabel = saving
-    ? 'กำลังบันทึก...'
+    ? 'กำลังบันทึก…'
     : isPendingReview
       ? 'บันทึกและนำเข้า RAG'
       : 'บันทึกและ Re-index';
@@ -202,13 +227,14 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
           void handleRequestClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-modal-backdrop"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain animate-modal-backdrop"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={`ตรวจสอบและแก้ไข ${document.filename}`}
-        className="w-full max-w-[95vw] xl:max-w-7xl h-[90vh] rounded-[24px] bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden animate-modal-in"
+        className="w-full max-w-[95vw] xl:max-w-7xl h-[90vh] rounded-[24px] bg-[#171a21]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.10)] flex flex-col overflow-hidden overscroll-contain animate-modal-in"
       >
         {/* Header */}
         <div className="min-h-16 px-5 py-2.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
@@ -233,11 +259,13 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
             <button
               type="button"
               onClick={() => setShowPdfPane((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-full border text-xs transition-colors cursor-pointer ${
+              className={cn(
+                'hidden md:inline-flex px-3 py-1.5 rounded-full border text-xs transition-colors cursor-pointer',
                 showPdfPane
                   ? 'bg-white/[0.10] border-white/[0.18] text-slate-100'
-                  : 'bg-white/[0.04] border-white/[0.10] text-slate-300 hover:text-white'
-              }`}
+                  : 'bg-white/[0.04] border-white/[0.10] text-slate-300 hover:text-white',
+                FOCUS_RING
+              )}
             >
               {showPdfPane ? 'ซ่อน PDF' : 'แสดง PDF'}
             </button>
@@ -246,22 +274,26 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
               <button
                 type="button"
                 onClick={() => setRightMode('edit')}
-                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                className={cn(
+                  'px-3 py-1 rounded-full transition-colors cursor-pointer',
                   rightMode === 'edit'
                     ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                    : 'text-slate-300 hover:text-white',
+                  FOCUS_RING
+                )}
               >
                 แก้ไข Markdown
               </button>
               <button
                 type="button"
                 onClick={() => setRightMode('preview')}
-                className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                className={cn(
+                  'px-3 py-1 rounded-full transition-colors cursor-pointer',
                   rightMode === 'preview'
                     ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                    : 'text-slate-300 hover:text-white',
+                  FOCUS_RING
+                )}
               >
                 พรีวิว Markdown
               </button>
@@ -271,21 +303,27 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
               type="button"
               onClick={() => void handleSave()}
               disabled={!canSave}
-              className={`px-4 py-1.5 rounded-full text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={cn(
+                'px-4 py-1.5 rounded-full text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
                 isPendingReview
                   ? 'bg-emerald-600 hover:bg-emerald-500'
-                  : 'bg-blue-600 hover:bg-blue-500'
-              }`}
+                  : 'bg-blue-600 hover:bg-blue-500',
+                FOCUS_RING
+              )}
             >
               {saveLabel}
             </button>
 
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={() => void handleRequestClose()}
               disabled={saving}
               aria-label="ปิดหน้าต่างตรวจสอบและแก้ไข"
-              className="p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer"
+              className={cn(
+                'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer',
+                FOCUS_RING
+              )}
             >
               <CloseIcon className="w-4 h-4" />
             </button>
@@ -293,7 +331,11 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
         </div>
 
         {(saveError || (!loading && pages.length > 0 && !hasAnyNonEmptyPage)) && (
-          <div className="px-5 py-2 border-b border-red-500/25 bg-red-500/10 text-xs text-red-200">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="px-5 py-2 border-b border-red-500/25 bg-red-500/10 text-xs text-red-200"
+          >
             {saveError || 'เอกสารต้องมีข้อความที่ไม่ว่างอย่างน้อย 1 หน้าจึงจะบันทึกได้'}
           </div>
         )}
@@ -301,7 +343,7 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
         {/* 3-Column Body */}
         <div className="flex-1 min-h-0 flex">
           {/* Left: Page List */}
-          <div className="w-44 lg:w-48 shrink-0 border-r border-white/[0.08] overflow-y-auto p-2.5 space-y-1 bg-[#0f1116]/70">
+          <div className="w-44 lg:w-48 shrink-0 border-r border-white/[0.08] overflow-y-auto overscroll-contain p-2.5 space-y-1 bg-[#0f1116]/70">
             {pages.map((p) => {
               const selected = p.page_number === selectedPage;
               const isDirty = dirtyPageNumbers.has(p.page_number);
@@ -311,11 +353,13 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
                   key={p.page_number}
                   type="button"
                   onClick={() => setSelectedPage(p.page_number)}
-                  className={`w-full text-left px-3 py-2.5 rounded-2xl text-xs border transition-colors cursor-pointer ${
+                  className={cn(
+                    'w-full text-left px-3 py-2.5 rounded-2xl text-xs border transition-colors cursor-pointer',
                     selected
                       ? 'bg-white/[0.09] border-emerald-400/30 text-white'
-                      : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
-                  }`}
+                      : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200',
+                    FOCUS_RING
+                  )}
                 >
                   <div className="font-medium flex items-center justify-between gap-1.5">
                     <span>หน้า {p.page_number}</span>
@@ -352,14 +396,17 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
                 <button
                   type="button"
                   onClick={() => setZoomPdf((prev) => !prev)}
-                  className="px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-slate-200 transition-colors cursor-pointer"
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-slate-200 transition-colors cursor-pointer',
+                    FOCUS_RING
+                  )}
                 >
                   {zoomPdf ? 'พอดีกรอบ' : 'ขยาย'}
                 </button>
               </div>
-              <div className="flex-1 overflow-auto p-4 flex items-start justify-center">
+              <div className="flex-1 overflow-auto overscroll-contain p-4 flex items-start justify-center">
                 {imageLoading && (
-                  <div className="text-xs text-slate-400 py-10">กำลังเรนเดอร์หน้า PDF...</div>
+                  <div className="text-xs text-slate-400 py-10">กำลังเรนเดอร์หน้า PDF…</div>
                 )}
                 {activeImageError && (
                   <div className="text-xs text-red-400 py-10">{activeImageError}</div>
@@ -367,11 +414,13 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
                 {!imageLoading && !activeImageError && activeImageUrl && (
                   <img
                     src={activeImageUrl}
+                    width={1200}
+                    height={1600}
                     alt={`หน้า ${selectedPage} ของ ${document.filename}`}
                     className={
                       zoomPdf
-                        ? 'max-w-none w-[150%] rounded-lg shadow-lg bg-white'
-                        : 'max-w-full max-h-full object-contain rounded-lg shadow-lg bg-white'
+                        ? 'max-w-none w-[150%] h-auto rounded-lg shadow-lg bg-white'
+                        : 'max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-lg bg-white'
                     }
                   />
                 )}
@@ -382,9 +431,9 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
           {/* Right: Markdown Editor / Preview */}
           <div className="flex-1 min-w-0 flex flex-col bg-[#0f0f0f]">
             {loading && (
-              <div className="p-6 text-sm text-slate-400">กำลังโหลดข้อมูล OCR รายหน้า...</div>
+              <div className="p-6 text-sm text-slate-400">กำลังโหลดข้อมูล OCR รายหน้า…</div>
             )}
-            {error && <div className="p-6 text-sm text-red-400">{error}</div>}
+            {error && <div role="alert" className="p-6 text-sm text-red-400">{error}</div>}
             {!loading && !error && activePage && (
               <>
                 <div className="h-10 px-4 border-b border-white/[0.08] flex items-center justify-between text-xs text-slate-400 shrink-0">
@@ -410,11 +459,11 @@ const OcrEditorDialog: React.FC<OcrEditorDialogProps> = ({
                     }}
                     spellCheck={false}
                     aria-label={`แก้ไข Markdown หน้า ${activePage.page_number}`}
-                    placeholder="พิมพ์หรือแก้ไขข้อความ Markdown ของหน้านี้..."
-                    className="flex-1 w-full resize-none bg-[#111318] text-slate-100 font-mono text-xs leading-relaxed p-4 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-blue-500/40"
+                    placeholder="พิมพ์หรือแก้ไขข้อความ Markdown ของหน้านี้…"
+                    className="flex-1 w-full resize-none bg-[#111318] text-slate-100 font-mono text-xs leading-relaxed p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/50"
                   />
                 ) : (
-                  <div className="flex-1 overflow-y-auto p-6">
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-6">
                     <MarkdownRenderer content={activeContent || '_หน้าว่าง_'} />
                   </div>
                 )}

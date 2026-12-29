@@ -3,27 +3,17 @@ import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CheckIcon, CopyIcon, KeyIcon, TrashIcon } from '../components/Icons';
 import { ToggleSwitch } from '../components/ToggleSwitch';
+import { AlertBanner } from '../components/ui/AlertBanner';
 import { useModal } from '../context/modalContext';
 import type {
   ApiKeyCreatedResponse,
   ApiKeyItem,
   Collection,
 } from '../types';
+import { FOCUS_RING, cn, formatDateTime, formatNumber } from '../utils/ui';
 
 interface ApiKeysPageProps {
   collections: Collection[];
-}
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '-';
-  try {
-    return new Date(iso).toLocaleString('th-TH', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    });
-  } catch {
-    return iso;
-  }
 }
 
 export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
@@ -163,11 +153,11 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
         </div>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-          {error}
-        </div>
-      )}
+      {error && <AlertBanner variant="error">{error}</AlertBanner>}
+
+      <span className="sr-only" aria-live="polite">
+        {copiedField ? 'คัดลอกลงคลิปบอร์ดแล้ว' : ''}
+      </span>
 
       {/* One-time token reveal banner */}
       {createdKey && (
@@ -184,7 +174,10 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
             <button
               type="button"
               onClick={() => setCreatedKey(null)}
-              className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs text-slate-200 cursor-pointer"
+              className={cn(
+                'px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs text-slate-200 transition-colors cursor-pointer',
+                FOCUS_RING
+              )}
             >
               ปิด
             </button>
@@ -197,7 +190,10 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
                 <button
                   type="button"
                   onClick={() => void handleCopy('token', createdKey.token)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-[11px] cursor-pointer"
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-[11px] transition-colors cursor-pointer',
+                    FOCUS_RING
+                  )}
                 >
                   {copiedField === 'token' ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
                   <span>{copiedField === 'token' ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
@@ -214,7 +210,10 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
                 <button
                   type="button"
                   onClick={() => void handleCopy('env', createdKey.env_snippet)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-[11px] cursor-pointer"
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-[11px] transition-colors cursor-pointer',
+                    FOCUS_RING
+                  )}
                 >
                   {copiedField === 'env' ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
                   <span>{copiedField === 'env' ? 'คัดลอกแล้ว' : 'คัดลอก .env'}</span>
@@ -231,7 +230,10 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
                 <button
                   type="button"
                   onClick={() => void handleCopy('curl', createdKey.curl_snippet)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-[11px] cursor-pointer"
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-[11px] transition-colors cursor-pointer',
+                    FOCUS_RING
+                  )}
                 >
                   {copiedField === 'curl' ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
                   <span>{copiedField === 'curl' ? 'คัดลอกแล้ว' : 'คัดลอก curl'}</span>
@@ -254,34 +256,42 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="api-key-name" className="block text-xs font-medium text-slate-300 mb-1.5">
               ชื่อ Token *
             </label>
             <input
+              id="api-key-name"
+              name="token_name"
               type="text"
+              autoComplete="off"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="เช่น CRM Production Key"
+              placeholder="เช่น CRM Production Key…"
               className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="api-key-system" className="block text-xs font-medium text-slate-300 mb-1.5">
               ชื่อระบบที่เชื่อมต่อ *
             </label>
             <input
+              id="api-key-system"
+              name="system_name"
               type="text"
+              autoComplete="off"
               value={systemName}
               onChange={(e) => setSystemName(e.target.value)}
-              placeholder="เช่น CRM, LINE OA, HR Portal"
+              placeholder="เช่น CRM, LINE OA, HR Portal…"
               className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="api-key-expires" className="block text-xs font-medium text-slate-300 mb-1.5">
               วันหมดอายุ (ไม่บังคับ)
             </label>
             <input
+              id="api-key-expires"
+              name="expires_date"
               type="date"
               value={expiresDate}
               onChange={(e) => setExpiresDate(e.target.value)}
@@ -291,14 +301,17 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">
+          <label htmlFor="api-key-description" className="block text-xs font-medium text-slate-300 mb-1.5">
             คำอธิบาย (ไม่บังคับ)
           </label>
           <input
+            id="api-key-description"
+            name="description"
             type="text"
+            autoComplete="off"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="ระบุรายละเอียดหรือผู้ดูแลระบบ"
+            placeholder="ระบุรายละเอียดหรือผู้ดูแลระบบ…"
             className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
           />
         </div>
@@ -343,9 +356,12 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
           <button
             type="submit"
             disabled={creating}
-            className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer"
+            className={cn(
+              'px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
-            {creating ? 'กำลังสร้าง...' : 'สร้าง API Token'}
+            {creating ? 'กำลังสร้าง…' : 'สร้าง API Token'}
           </button>
         </div>
       </form>
@@ -358,7 +374,9 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
         </div>
 
         {loading ? (
-          <div className="py-8 text-center text-xs text-slate-400">กำลังโหลด...</div>
+          <div role="status" aria-live="polite" className="py-8 text-center text-xs text-slate-400">
+            กำลังโหลด…
+          </div>
         ) : keys.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-400">
             ยังไม่มี API Token — สร้าง Token ด้านบนเพื่อให้ระบบอื่นเชื่อมต่อเข้ามาได้
@@ -384,16 +402,16 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
                         {item.system_name}
                       </span>
                       <code className="px-2 py-0.5 rounded bg-white/[0.06] font-mono text-[11px] text-slate-300">
-                        {item.token_prefix}...
+                        {item.token_prefix}…
                       </code>
                     </div>
                     {item.description && (
                       <p className="text-[11px] text-slate-400">{item.description}</p>
                     )}
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400 tabular-nums">
                       <span>สิทธิ์: {scopeLabel}</span>
-                      <span>เรียกใช้: {item.request_count.toLocaleString()} ครั้ง</span>
-                      <span>Token รวม: {item.total_tokens.toLocaleString()}</span>
+                      <span>เรียกใช้: {formatNumber(item.request_count)} ครั้ง</span>
+                      <span>Token รวม: {formatNumber(item.total_tokens)}</span>
                       <span>ล่าสุด: {formatDateTime(item.last_used_at)}</span>
                       {item.expires_at && <span>หมดอายุ: {formatDateTime(item.expires_at)}</span>}
                     </div>
@@ -409,8 +427,12 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ collections }) => {
                     <button
                       type="button"
                       onClick={() => void handleDelete(item)}
-                      className="p-2 rounded-full bg-white/[0.05] hover:bg-red-500/20 border border-white/[0.08] hover:border-red-500/35 text-slate-300 hover:text-red-200 transition-colors cursor-pointer"
+                      className={cn(
+                        'p-2 rounded-full bg-white/[0.05] hover:bg-red-500/20 border border-white/[0.08] hover:border-red-500/35 text-slate-300 hover:text-red-200 transition-colors cursor-pointer',
+                        FOCUS_RING
+                      )}
                       title="ลบ Token"
+                      aria-label={`ลบ Token ${item.name}`}
                     >
                       <TrashIcon className="w-3.5 h-3.5" />
                     </button>

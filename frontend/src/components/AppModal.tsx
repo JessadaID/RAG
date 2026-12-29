@@ -1,25 +1,13 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ModalVariant } from '../context/modalContext';
+import { FOCUS_RING, cn, trapFocusInContainer } from '../utils/ui';
 import {
   CloseIcon,
   ConfirmCircleIcon,
   InfoIcon,
   TrashIcon,
 } from './Icons';
-
-const FIRST_INDEX = 0;
-const EMPTY_LENGTH = 0;
-const LAST_INDEX_OFFSET = 1;
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
 
 export interface AppModalProps {
   open: boolean;
@@ -72,32 +60,6 @@ const VARIANT_CONFIG: Record<ModalVariant, VariantVisualConfig> = {
     defaultFocusTarget: 'cancel',
   },
 };
-
-function trapFocusInContainer(container: HTMLElement | null, event: KeyboardEvent): void {
-  if (!container) return;
-
-  const focusable = Array.from(
-    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-  );
-  if (focusable.length === EMPTY_LENGTH) return;
-
-  const first = focusable[FIRST_INDEX];
-  const last = focusable[focusable.length - LAST_INDEX_OFFSET];
-  const activeElement = document.activeElement;
-
-  if (event.shiftKey) {
-    if (activeElement === first || !container.contains(activeElement)) {
-      event.preventDefault();
-      last?.focus();
-    }
-    return;
-  }
-
-  if (activeElement === last || !container.contains(activeElement)) {
-    event.preventDefault();
-    first?.focus();
-  }
-}
 
 /**
  * Accessible centralized modal dialog supporting `confirm`, `info`, and `delete` variants.
@@ -174,7 +136,7 @@ export const AppModal: React.FC<AppModalProps> = ({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 animate-modal-backdrop"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 overscroll-contain animate-modal-backdrop"
     >
       <div
         ref={dialogRef}
@@ -182,7 +144,7 @@ export const AppModal: React.FC<AppModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="w-full max-w-md rounded-[20px] bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/70 p-5 animate-modal-in"
+        className="w-full max-w-md rounded-[20px] bg-[#1e1e1e] border border-[#2f2f2f] shadow-2xl shadow-black/70 p-5 overscroll-contain animate-modal-in"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -204,7 +166,10 @@ export const AppModal: React.FC<AppModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label="ปิดหน้าต่าง"
-              className="p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-[#2a2a2a] transition-colors cursor-pointer shrink-0"
+              className={cn(
+                'p-1.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-[#2a2a2a] transition-colors cursor-pointer shrink-0',
+                FOCUS_RING
+              )}
             >
               <CloseIcon className="w-4 h-4" />
             </button>
@@ -226,7 +191,10 @@ export const AppModal: React.FC<AppModalProps> = ({
               ref={cancelButtonRef}
               type="button"
               onClick={onCancel}
-              className="px-4 py-2 rounded-full bg-[#2a2a2a] hover:bg-[#333333] text-slate-200 text-xs font-medium transition-colors cursor-pointer"
+              className={cn(
+                'px-4 py-2 rounded-full bg-[#2a2a2a] hover:bg-[#333333] text-slate-200 text-xs font-medium transition-colors cursor-pointer',
+                FOCUS_RING
+              )}
             >
               {resolvedCancelLabel}
             </button>
@@ -236,7 +204,11 @@ export const AppModal: React.FC<AppModalProps> = ({
             ref={confirmButtonRef}
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${config.confirmButtonClass}`}
+            className={cn(
+              'px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer',
+              config.confirmButtonClass,
+              FOCUS_RING
+            )}
           >
             {resolvedConfirmLabel}
           </button>

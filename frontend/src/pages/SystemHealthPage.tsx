@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { AuroraPageShell } from '../components/AuroraPageShell';
 import { RefreshIcon } from '../components/Icons';
+import { AlertBanner } from '../components/ui/AlertBanner';
 import type { ComponentHealth, SystemHealth } from '../types';
+import { FOCUS_RING, cn } from '../utils/ui';
 
 interface StatusMeta {
   label: string;
@@ -163,22 +165,21 @@ export const SystemHealthPage: React.FC = () => {
           type="button"
           onClick={loadHealth}
           disabled={loading}
-          className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          className={cn(
+            'px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] disabled:opacity-50 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+            FOCUS_RING
+          )}
         >
-          <RefreshIcon className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{loading ? 'กำลังตรวจสอบ...' : 'ตรวจสอบอีกครั้ง'}</span>
+          <RefreshIcon className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} />
+          <span>{loading ? 'กำลังตรวจสอบ…' : 'ตรวจสอบอีกครั้ง'}</span>
         </button>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-          {error}
-        </div>
-      )}
+      {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
       {initialLoading && !health && (
-        <div className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
-          กำลังตรวจสอบสถานะบริการทั้งหมด...
+        <div role="status" aria-live="polite" className="aurora-glass-card rounded-[24px] p-10 text-center text-sm text-slate-400">
+          กำลังตรวจสอบสถานะบริการทั้งหมด…
         </div>
       )}
 

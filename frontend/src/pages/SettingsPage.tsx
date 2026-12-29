@@ -4,6 +4,8 @@ import { AuroraPageShell } from '../components/AuroraPageShell';
 import { CollectionSelector } from '../components/CollectionSelector';
 import { ChevronDownIcon } from '../components/Icons';
 import { ToggleSwitch } from '../components/ToggleSwitch';
+import { AlertBanner } from '../components/ui/AlertBanner';
+import { useModal } from '../context/modalContext';
 import type {
   Collection,
   CollectionSettings,
@@ -15,6 +17,8 @@ import type {
   RuntimeSettingsValues,
   SubLLMProvider,
 } from '../types';
+import { readQueryParam, replaceQueryParams } from '../utils/appRoute';
+import { FOCUS_RING, cn } from '../utils/ui';
 
 const MAX_PERCENT = 100;
 const DEFAULT_WEIGHT_PERCENT = 50;
@@ -222,11 +226,11 @@ const HybridWeightBalance: React.FC<{
       {/* Real-time visual proportion bar */}
       <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex">
         <div
-          className="h-full bg-blue-500 transition-all duration-150"
+          className="h-full bg-blue-500 transition-[width] duration-150 motion-reduce:transition-none"
           style={{ width: `${densePct}%` }}
         />
         <div
-          className="h-full bg-emerald-400 transition-all duration-150"
+          className="h-full bg-emerald-400 transition-[width] duration-150 motion-reduce:transition-none"
           style={{ width: `${lexicalPct}%` }}
         />
       </div>
@@ -234,7 +238,7 @@ const HybridWeightBalance: React.FC<{
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-slate-300">
+            <label htmlFor="collection-dense-weight" className="text-xs font-medium text-slate-300">
               น้ำหนัก Dense Vector
             </label>
             <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] text-slate-200 tabular-nums">
@@ -242,6 +246,8 @@ const HybridWeightBalance: React.FC<{
             </span>
           </div>
           <input
+            id="collection-dense-weight"
+            name="dense_weight"
             type="range"
             min={0}
             max={1}
@@ -255,7 +261,7 @@ const HybridWeightBalance: React.FC<{
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-slate-300">
+            <label htmlFor="collection-lexical-weight" className="text-xs font-medium text-slate-300">
               น้ำหนัก Lexical FTS + Trigram
             </label>
             <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] text-slate-200 tabular-nums">
@@ -263,6 +269,8 @@ const HybridWeightBalance: React.FC<{
             </span>
           </div>
           <input
+            id="collection-lexical-weight"
+            name="lexical_weight"
             type="number"
             min={0}
             max={1}
@@ -284,6 +292,7 @@ interface RuntimeSettingsPanelProps {
 const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
   onRefreshModelSettings,
 }) => {
+  const modal = useModal();
   const [data, setData] = useState<RuntimeSettingsResponse | null>(null);
   const [form, setForm] = useState<RuntimeSettingsValues | null>(null);
   const [loading, setLoading] = useState(true);
@@ -312,10 +321,27 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
     };
   }, []);
 
+  const hasUnsavedChanges =
+    data !== null &&
+    form !== null &&
+    (Object.keys(form) as RuntimeKey[]).some(
+      (key) => form[key] !== data.effective[key]
+    );
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
   if (loading) {
     return (
-      <div className="aurora-glass-card rounded-[24px] p-10 text-center text-xs text-slate-400">
-        กำลังโหลดการตั้งค่าระดับระบบ...
+      <div role="status" aria-live="polite" className="aurora-glass-card rounded-[24px] p-10 text-center text-xs text-slate-400">
+        กำลังโหลดการตั้งค่าระดับระบบ…
       </div>
     );
   }
@@ -337,7 +363,9 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
 
   const renderLabel = (label: string, key: RuntimeKey) => (
     <div className="flex items-center justify-between gap-2 mb-1.5">
-      <label className="text-xs font-medium text-slate-300">{label}</label>
+      <label htmlFor={`runtime-${key}`} className="text-xs font-medium text-slate-300">
+        {label}
+      </label>
       <OverrideBadge overridden={isOverridden(key)} />
     </div>
   );
@@ -382,6 +410,14 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
   };
 
   const handleResetAll = async () => {
+    const confirmed = await modal.confirm({
+      title: 'คืนค่าเริ่มต้นจาก .env ทั้งหมด?',
+      description: `ระบบจะล้างค่าที่กำหนดเองผ่านฐานข้อมูลทั้งหมด ${data.overridden_keys.length} ค่า และกลับไปใช้ค่าเริ่มต้นจากไฟล์ .env`,
+      confirmLabel: 'คืนค่าเริ่มต้น',
+      cancelLabel: 'ยกเลิก',
+    });
+    if (!confirmed) return;
+
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -415,6 +451,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Min Vector Similarity (0–1)', 'retrieval_min_vector_similarity')}
             <input
+              id="runtime-retrieval_min_vector_similarity"
+              name="retrieval_min_vector_similarity"
               type="number"
               min={0}
               max={1}
@@ -431,6 +469,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Exact Lexical Trgm (0–1)', 'retrieval_exact_lexical_trgm_threshold')}
             <input
+              id="runtime-retrieval_exact_lexical_trgm_threshold"
+              name="retrieval_exact_lexical_trgm_threshold"
               type="number"
               min={0}
               max={1}
@@ -447,6 +487,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Min Reranker Score (0–1)', 'retrieval_min_reranker_score')}
             <input
+              id="runtime-retrieval_min_reranker_score"
+              name="retrieval_min_reranker_score"
               type="number"
               min={0}
               max={1}
@@ -463,6 +505,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Max Context Chars (500–32000)', 'llm_max_context_chars')}
             <input
+              id="runtime-llm_max_context_chars"
+              name="llm_max_context_chars"
               type="number"
               min={500}
               max={32000}
@@ -477,6 +521,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Max History Message Chars (100–8000)', 'llm_max_history_message_chars')}
             <input
+              id="runtime-llm_max_history_message_chars"
+              name="llm_max_history_message_chars"
               type="number"
               min={100}
               max={8000}
@@ -505,7 +551,11 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           <div>
             {renderLabel('Default LLM Model', 'llm_model')}
             <input
+              id="runtime-llm_model"
+              name="llm_model"
               type="text"
+              autoComplete="off"
+              spellCheck={false}
               value={form.llm_model}
               onChange={(e) => setField('llm_model', e.target.value)}
               className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
@@ -518,6 +568,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             {renderLabel('Reasoning Effort', 'llm_reasoning_effort')}
             <div className="relative">
               <select
+                id="runtime-llm_reasoning_effort"
+                name="llm_reasoning_effort"
                 value={form.llm_reasoning_effort}
                 onChange={(e) =>
                   setField('llm_reasoning_effort', e.target.value as ReasoningEffort)
@@ -539,10 +591,14 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
         <div>
           {renderLabel('Available Models (คั่นด้วย comma)', 'llm_available_models')}
           <input
+            id="runtime-llm_available_models"
+            name="llm_available_models"
             type="text"
+            autoComplete="off"
+            spellCheck={false}
             value={form.llm_available_models}
             onChange={(e) => setField('llm_available_models', e.target.value)}
-            placeholder="qwen3:8b,qwen3:14b"
+            placeholder="qwen3:8b,qwen3:14b…"
             className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
           />
           {renderDefaultHint('llm_available_models')}
@@ -565,6 +621,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             <OverrideBadge overridden={isOverridden('no_context_refusal_enabled')} />
           </div>
           <ToggleSwitch
+            id="runtime-no_context_refusal_enabled"
             checked={form.no_context_refusal_enabled}
             onChange={(checked) => setField('no_context_refusal_enabled', checked)}
             label="เปิดใช้งาน No-Context Refusal Guardrail"
@@ -578,6 +635,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             {renderLabel('Reranker Provider', 'reranker_provider')}
             <div className="relative">
               <select
+                id="runtime-reranker_provider"
+                name="reranker_provider"
                 value={form.reranker_provider}
                 onChange={(e) =>
                   setField('reranker_provider', e.target.value as RerankerProvider)
@@ -599,6 +658,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             {renderLabel('Prompt Guard Provider', 'prompt_guard_provider')}
             <div className="relative">
               <select
+                id="runtime-prompt_guard_provider"
+                name="prompt_guard_provider"
                 value={form.prompt_guard_provider}
                 onChange={(e) =>
                   setField('prompt_guard_provider', e.target.value as SubLLMProvider)
@@ -620,6 +681,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             {renderLabel('Query Rewriter Provider', 'query_rewriter_provider')}
             <div className="relative">
               <select
+                id="runtime-query_rewriter_provider"
+                name="query_rewriter_provider"
                 value={form.query_rewriter_provider}
                 onChange={(e) =>
                   setField('query_rewriter_provider', e.target.value as SubLLMProvider)
@@ -641,6 +704,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             {renderLabel('Contextualizer Provider', 'contextualizer_provider')}
             <div className="relative">
               <select
+                id="runtime-contextualizer_provider"
+                name="contextualizer_provider"
                 value={form.contextualizer_provider}
                 onChange={(e) =>
                   setField('contextualizer_provider', e.target.value as SubLLMProvider)
@@ -675,7 +740,11 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
         <div>
           {renderLabel('Public Base URL', 'external_api_public_base_url')}
           <input
+            id="runtime-external_api_public_base_url"
+            name="external_api_public_base_url"
             type="url"
+            autoComplete="url"
+            spellCheck={false}
             value={form.external_api_public_base_url}
             onChange={(e) => setField('external_api_public_base_url', e.target.value)}
             placeholder="http://localhost:8000"
@@ -692,7 +761,10 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
           type="button"
           onClick={() => setAdvancedOpen((prev) => !prev)}
           aria-expanded={advancedOpen}
-          className="w-full px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+          className={cn(
+            'w-full px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer rounded-[24px]',
+            FOCUS_RING
+          )}
         >
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -700,7 +772,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 การตั้งค่าขั้นสูง (Advanced Tuning — 25 ค่า)
               </h2>
               {advancedOverrideCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 text-[10px] font-medium text-emerald-300">
+                <span className="px-2 py-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 text-[10px] font-medium text-emerald-300 tabular-nums">
                   กำหนดเอง {advancedOverrideCount} ค่า
                 </span>
               )}
@@ -710,7 +782,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             </p>
           </div>
           <ChevronDownIcon
-            className={`w-4 h-4 text-slate-400 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+            className={`w-4 h-4 text-slate-400 transition-transform motion-reduce:transition-none ${advancedOpen ? 'rotate-180' : ''}`}
           />
         </button>
 
@@ -728,6 +800,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('OCR Render DPI (72–400)', 'ocr_render_dpi')}
                   <input
+                    id="runtime-ocr_render_dpi"
+                    name="ocr_render_dpi"
                     type="number"
                     min={72}
                     max={400}
@@ -740,6 +814,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('OCR Timeout (วินาที, >=10)', 'ocr_timeout_seconds')}
                   <input
+                    id="runtime-ocr_timeout_seconds"
+                    name="ocr_timeout_seconds"
                     type="number"
                     min={10}
                     step={1}
@@ -761,6 +837,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('LLM Max Retries (0–5)', 'llm_rate_limit_max_retries')}
                   <input
+                    id="runtime-llm_rate_limit_max_retries"
+                    name="llm_rate_limit_max_retries"
                     type="number"
                     min={0}
                     max={5}
@@ -773,6 +851,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('LLM Max Wait (วินาที, 0–60)', 'llm_rate_limit_max_wait_seconds')}
                   <input
+                    id="runtime-llm_rate_limit_max_wait_seconds"
+                    name="llm_rate_limit_max_wait_seconds"
                     type="number"
                     min={0}
                     max={60}
@@ -788,6 +868,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Reranker Timeout (0.5–60s)', 'reranker_timeout_seconds')}
                   <input
+                    id="runtime-reranker_timeout_seconds"
+                    name="reranker_timeout_seconds"
                     type="number"
                     min={0.5}
                     max={60}
@@ -808,10 +890,14 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Model Name', 'query_rewriter_model')}
                   <input
+                    id="runtime-query_rewriter_model"
+                    name="query_rewriter_model"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.query_rewriter_model}
                     onChange={(e) => setField('query_rewriter_model', e.target.value)}
-                    placeholder="เช่น qwen3:4b"
+                    placeholder="เช่น qwen3:4b…"
                     className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
                   />
                   {renderDefaultHint('query_rewriter_model')}
@@ -820,6 +906,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                   {renderLabel('Reasoning Effort', 'query_rewriter_reasoning_effort')}
                   <div className="relative">
                     <select
+                      id="runtime-query_rewriter_reasoning_effort"
+                      name="query_rewriter_reasoning_effort"
                       value={form.query_rewriter_reasoning_effort}
                       onChange={(e) =>
                         setField('query_rewriter_reasoning_effort', e.target.value as ReasoningEffort)
@@ -841,6 +929,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Temp (0–1)', 'query_rewriter_temperature')}
                   <input
+                    id="runtime-query_rewriter_temperature"
+                    name="query_rewriter_temperature"
                     type="number"
                     min={0}
                     max={1}
@@ -854,6 +944,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Max Tokens (32–1024)', 'query_rewriter_max_tokens')}
                   <input
+                    id="runtime-query_rewriter_max_tokens"
+                    name="query_rewriter_max_tokens"
                     type="number"
                     min={32}
                     max={1024}
@@ -866,6 +958,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Timeout (0.5–30s)', 'query_rewriter_timeout_seconds')}
                   <input
+                    id="runtime-query_rewriter_timeout_seconds"
+                    name="query_rewriter_timeout_seconds"
                     type="number"
                     min={0.5}
                     max={30}
@@ -881,6 +975,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('History Msgs (0–20)', 'query_rewriter_history_messages')}
                   <input
+                    id="runtime-query_rewriter_history_messages"
+                    name="query_rewriter_history_messages"
                     type="number"
                     min={0}
                     max={20}
@@ -898,6 +994,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                   <OverrideBadge overridden={isOverridden('query_rewriter_fail_open')} />
                 </div>
                 <ToggleSwitch
+                  id="runtime-query_rewriter_fail_open"
                   checked={form.query_rewriter_fail_open}
                   onChange={(checked) => setField('query_rewriter_fail_open', checked)}
                   label="Query Rewriter Fail-Open"
@@ -914,10 +1011,14 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Model Name', 'prompt_guard_model')}
                   <input
+                    id="runtime-prompt_guard_model"
+                    name="prompt_guard_model"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.prompt_guard_model}
                     onChange={(e) => setField('prompt_guard_model', e.target.value)}
-                    placeholder="sileader/qwen3guard:0.6b"
+                    placeholder="sileader/qwen3guard:0.6b…"
                     className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
                   />
                   {renderDefaultHint('prompt_guard_model')}
@@ -925,6 +1026,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Timeout (0.2–30s)', 'prompt_guard_timeout_seconds')}
                   <input
+                    id="runtime-prompt_guard_timeout_seconds"
+                    name="prompt_guard_timeout_seconds"
                     type="number"
                     min={0.2}
                     max={30}
@@ -942,6 +1045,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                     <OverrideBadge overridden={isOverridden('prompt_guard_block_controversial')} />
                   </div>
                   <ToggleSwitch
+                    id="runtime-prompt_guard_block_controversial"
                     checked={form.prompt_guard_block_controversial}
                     onChange={(checked) => setField('prompt_guard_block_controversial', checked)}
                     label="Block Controversial"
@@ -954,6 +1058,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                     <OverrideBadge overridden={isOverridden('prompt_guard_fail_open')} />
                   </div>
                   <ToggleSwitch
+                    id="runtime-prompt_guard_fail_open"
                     checked={form.prompt_guard_fail_open}
                     onChange={(checked) => setField('prompt_guard_fail_open', checked)}
                     label="Prompt Guard Fail-Open"
@@ -978,10 +1083,14 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Model Name', 'contextualizer_model')}
                   <input
+                    id="runtime-contextualizer_model"
+                    name="contextualizer_model"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.contextualizer_model}
                     onChange={(e) => setField('contextualizer_model', e.target.value)}
-                    placeholder="เช่น qwen3:4b"
+                    placeholder="เช่น qwen3:4b…"
                     className="aurora-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
                   />
                   {renderDefaultHint('contextualizer_model')}
@@ -990,6 +1099,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                   {renderLabel('Reasoning Effort', 'contextualizer_reasoning_effort')}
                   <div className="relative">
                     <select
+                      id="runtime-contextualizer_reasoning_effort"
+                      name="contextualizer_reasoning_effort"
                       value={form.contextualizer_reasoning_effort}
                       onChange={(e) =>
                         setField('contextualizer_reasoning_effort', e.target.value as ReasoningEffort)
@@ -1011,6 +1122,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Temp (0–1)', 'contextualizer_temperature')}
                   <input
+                    id="runtime-contextualizer_temperature"
+                    name="contextualizer_temperature"
                     type="number"
                     min={0}
                     max={1}
@@ -1024,6 +1137,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Max Tokens (32–512)', 'contextualizer_max_tokens')}
                   <input
+                    id="runtime-contextualizer_max_tokens"
+                    name="contextualizer_max_tokens"
                     type="number"
                     min={32}
                     max={512}
@@ -1036,6 +1151,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Timeout (1–60s)', 'contextualizer_timeout_seconds')}
                   <input
+                    id="runtime-contextualizer_timeout_seconds"
+                    name="contextualizer_timeout_seconds"
                     type="number"
                     min={1}
                     max={60}
@@ -1051,6 +1168,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Concurrency (1–16)', 'contextualizer_concurrency')}
                   <input
+                    id="runtime-contextualizer_concurrency"
+                    name="contextualizer_concurrency"
                     type="number"
                     min={1}
                     max={16}
@@ -1063,6 +1182,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Max Retries (0–5)', 'contextualizer_rate_limit_max_retries')}
                   <input
+                    id="runtime-contextualizer_rate_limit_max_retries"
+                    name="contextualizer_rate_limit_max_retries"
                     type="number"
                     min={0}
                     max={5}
@@ -1077,6 +1198,8 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                 <div>
                   {renderLabel('Max Wait (0–60s)', 'contextualizer_rate_limit_max_wait_seconds')}
                   <input
+                    id="runtime-contextualizer_rate_limit_max_wait_seconds"
+                    name="contextualizer_rate_limit_max_wait_seconds"
                     type="number"
                     min={0}
                     max={60}
@@ -1095,6 +1218,7 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
                   <OverrideBadge overridden={isOverridden('contextualizer_fail_open')} />
                 </div>
                 <ToggleSwitch
+                  id="runtime-contextualizer_fail_open"
                   checked={form.contextualizer_fail_open}
                   onChange={(checked) => setField('contextualizer_fail_open', checked)}
                   label="Contextualizer Fail-Open"
@@ -1107,19 +1231,11 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
         )}
       </section>
 
-      {message && (
-        <div className="px-4 py-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 text-xs text-emerald-200">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-          {error}
-        </div>
-      )}
+      {message && <AlertBanner variant="success">{message}</AlertBanner>}
+      {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-[11px] text-slate-400">
+        <div className="text-[11px] text-slate-400 tabular-nums">
           {data.overridden_keys.length > 0
             ? `กำหนดเองผ่าน DB อยู่ ${data.overridden_keys.length} ค่า`
             : 'กำลังใช้ค่าเริ่มต้นจากไฟล์ .env ทั้งหมด'}
@@ -1129,22 +1245,32 @@ const RuntimeSettingsPanel: React.FC<RuntimeSettingsPanelProps> = ({
             type="button"
             disabled={saving || data.overridden_keys.length === 0}
             onClick={() => void handleResetAll()}
-            className="px-5 py-2.5 rounded-full border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-slate-200 text-xs font-medium transition-colors cursor-pointer"
+            className={cn(
+              'px-5 py-2.5 rounded-full border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-slate-200 text-xs font-medium transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
             คืนค่าเริ่มต้น (.env)
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer"
+            className={cn(
+              'px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+              FOCUS_RING
+            )}
           >
-            {saving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าระบบ'}
+            {saving ? 'กำลังบันทึก…' : 'บันทึกการตั้งค่าระบบ'}
           </button>
         </div>
       </div>
     </form>
   );
 };
+
+function readInitialSettingsTab(): SettingsTab {
+  return readQueryParam('tab') === 'runtime' ? 'runtime' : 'collection';
+}
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   collections,
@@ -1155,11 +1281,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onRefreshModelSettings,
 }) => {
   const activeCollection = collections.find((c) => c.id === activeCollectionId);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('collection');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => readInitialSettingsTab());
   const [drafts, setDrafts] = useState<Record<string, CollectionSettings>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    replaceQueryParams({ tab: activeTab === 'runtime' ? 'runtime' : null });
+  }, [activeTab]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(readInitialSettingsTab());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const hasUnsavedCollectionDraft = activeCollection
+    ? Boolean(drafts[activeCollection.id])
+    : false;
+
+  useEffect(() => {
+    if (!hasUnsavedCollectionDraft) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedCollectionDraft]);
 
   const form: CollectionSettings | null = activeCollection
     ? drafts[activeCollection.id] ?? {
@@ -1183,6 +1335,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setError(null);
     try {
       await api.updateCollection(activeCollection.id, { settings: form });
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[activeCollection.id];
+        return next;
+      });
       await onRefreshCollections();
       setMessage('บันทึกการตั้งค่า RAG ของชุดข้อมูลเรียบร้อยแล้ว');
     } catch (err) {
@@ -1217,24 +1374,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* Mode Switcher */}
-      <div className="inline-flex p-1 rounded-full bg-white/[0.05] border border-white/[0.08] w-fit">
+      <div role="tablist" aria-label="ประเภทการตั้งค่า" className="inline-flex p-1 rounded-full bg-white/[0.05] border border-white/[0.08] w-fit">
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'collection'}
           onClick={() => setActiveTab('collection')}
-          className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${activeTab === 'collection'
-            ? 'bg-blue-600 text-white'
-            : 'text-slate-300 hover:text-slate-100'
-            }`}
+          className={cn(
+            'px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer',
+            activeTab === 'collection'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-300 hover:text-slate-100',
+            FOCUS_RING
+          )}
         >
           ตั้งค่ารายชุดข้อมูล
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'runtime'}
           onClick={() => setActiveTab('runtime')}
-          className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${activeTab === 'runtime'
-            ? 'bg-blue-600 text-white'
-            : 'text-slate-300 hover:text-slate-100'
-            }`}
+          className={cn(
+            'px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer',
+            activeTab === 'runtime'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-300 hover:text-slate-100',
+            FOCUS_RING
+          )}
         >
           ตั้งค่าระดับระบบ (Runtime)
         </button>
@@ -1262,11 +1429,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label htmlFor="collection-llm-model" className="block text-xs font-medium text-slate-300 mb-1.5">
                     โมเดล LLM หลัก
                   </label>
                   <div className="relative">
                     <select
+                      id="collection-llm-model"
+                      name="llm_model"
                       value={form.llm_model ?? ''}
                       onChange={(e) => setForm({ ...form, llm_model: e.target.value })}
                       className="aurora-input w-full appearance-none rounded-2xl pl-3.5 pr-9 py-2.5 text-xs cursor-pointer"
@@ -1283,7 +1452,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-medium text-slate-300">
+                    <label htmlFor="collection-top-k" className="text-xs font-medium text-slate-300">
                       จำนวน Parent Sections (Top-K)
                     </label>
                     <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] text-slate-200 tabular-nums">
@@ -1291,6 +1460,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     </span>
                   </div>
                   <input
+                    id="collection-top-k"
+                    name="top_k"
                     type="number"
                     min={1}
                     max={20}
@@ -1302,12 +1473,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">Temperature</label>
+                    <label htmlFor="collection-temperature" className="text-xs font-medium text-slate-300">
+                      Temperature
+                    </label>
                     <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] text-slate-200 tabular-nums">
                       {form.temperature.toFixed(2)}
                     </span>
                   </div>
                   <input
+                    id="collection-temperature"
+                    name="temperature"
                     type="range"
                     min={0}
                     max={1}
@@ -1320,10 +1495,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label htmlFor="collection-max-tokens" className="block text-xs font-medium text-slate-300 mb-1.5">
                     ความยาวคำตอบสูงสุด (Max Tokens)
                   </label>
                   <input
+                    id="collection-max-tokens"
+                    name="max_tokens"
                     type="number"
                     min={128}
                     max={8192}
@@ -1362,10 +1539,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label htmlFor="collection-parent-chunk" className="block text-xs font-medium text-slate-300 mb-1.5">
                     ขนาด Parent Chunk (ตัวอักษร)
                   </label>
                   <input
+                    id="collection-parent-chunk"
+                    name="parent_chunk_size"
                     type="number"
                     min={400}
                     max={6000}
@@ -1377,10 +1556,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label htmlFor="collection-child-chunk" className="block text-xs font-medium text-slate-300 mb-1.5">
                     ขนาด Child Chunk (ตัวอักษร)
                   </label>
                   <input
+                    id="collection-child-chunk"
+                    name="child_chunk_size"
                     type="number"
                     min={150}
                     max={2000}
@@ -1392,10 +1573,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label htmlFor="collection-child-overlap" className="block text-xs font-medium text-slate-300 mb-1.5">
                     ระยะซ้อนทับ Child Overlap (ตัวอักษร)
                   </label>
                   <input
+                    id="collection-child-overlap"
+                    name="child_overlap"
                     type="number"
                     min={0}
                     max={400}
@@ -1421,6 +1604,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <ToggleSwitch
+                id="collection-use-reranker"
                 checked={form.use_reranker}
                 onChange={(checked) => setForm({ ...form, use_reranker: checked })}
                 label="เปิดใช้งาน Reranker"
@@ -1429,6 +1613,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
               <div className="pt-3 border-t border-white/[0.06]">
                 <ToggleSwitch
+                  id="collection-allow-general-chat"
                   checked={form.allow_general_chat}
                   onChange={(checked) => setForm({ ...form, allow_general_chat: checked })}
                   label="อนุญาตคำถามทั่วไปและคุยเล่น (Hybrid Mode)"
@@ -1437,24 +1622,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
             </section>
 
-            {message && (
-              <div className="px-4 py-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 text-xs text-emerald-200">
-                {message}
-              </div>
-            )}
-            {error && (
-              <div className="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-                {error}
-              </div>
-            )}
+            {message && <AlertBanner variant="success">{message}</AlertBanner>}
+            {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer"
+                className={cn(
+                  'px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer',
+                  FOCUS_RING
+                )}
               >
-                {saving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}
+                {saving ? 'กำลังบันทึก…' : 'บันทึกการตั้งค่า'}
               </button>
             </div>
           </form>

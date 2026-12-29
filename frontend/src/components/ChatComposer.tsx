@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import type { Collection } from '../types';
+import { FOCUS_RING, cn } from '../utils/ui';
 import { CollectionSelector } from './CollectionSelector';
 import { ArrowUpIcon, StopIcon } from './Icons';
 
@@ -37,7 +38,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSelectCollection,
   onManageCollections,
   textareaRef,
-  placeholder = 'ถามเกี่ยวกับชุดความรู้นี้...',
+  placeholder = 'ถามเกี่ยวกับชุดความรู้นี้…',
   className = '',
   variant = 'default',
 }) => {
@@ -71,14 +72,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const surfaceClasses =
     variant === 'aurora'
-      ? 'bg-[#171a21]/75 backdrop-blur-md border border-white/[0.11] focus-within:border-emerald-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]'
-      : 'bg-[#1f1f1f] border border-[#2e2e2e] focus-within:border-[#404040]';
+      ? 'bg-[#171a21]/75 backdrop-blur-md border border-white/[0.11] focus-within:border-emerald-400/45 focus-within:ring-2 focus-within:ring-emerald-400/15 shadow-[0_20px_50px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]'
+      : 'bg-[#1f1f1f] border border-[#2e2e2e] focus-within:border-emerald-400/40 focus-within:ring-2 focus-within:ring-emerald-400/15';
 
   return (
     <form onSubmit={handleFormSubmit} className={className}>
       <div className={`${surfaceClasses} rounded-[28px] px-4 py-2.5 flex items-end gap-2 transition-colors`}>
         <textarea
           ref={textareaRef}
+          name="question"
+          autoComplete="off"
           rows={1}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -105,7 +108,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               onClick={onStop}
               title="หยุดการตอบ"
               aria-label="หยุดการตอบ"
-              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-white text-[#0f0f0f] flex items-center justify-center shrink-0 transition-colors"
+              className={cn(
+                'w-8 h-8 rounded-full bg-slate-100 hover:bg-white text-[#0f0f0f] flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                FOCUS_RING
+              )}
             >
               <StopIcon className="w-3.5 h-3.5" />
             </button>
@@ -116,7 +122,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={!activeCollectionId}
                 title="ส่งข้อความ"
                 aria-label="ส่งข้อความ"
-                className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className={cn(
+                  'w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                  FOCUS_RING
+                )}
               >
                 <ArrowUpIcon className="w-4 h-4" />
               </button>
