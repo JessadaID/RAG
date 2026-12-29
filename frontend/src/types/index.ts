@@ -240,6 +240,9 @@ export interface DashboardSummary {
   avg_latency_ms: number;
   p50_latency_ms: number;
   p95_latency_ms: number;
+  avg_ttft_ms: number;
+  p50_ttft_ms: number;
+  p95_ttft_ms: number;
   total_prompt_tokens: number;
   total_completion_tokens: number;
   total_tokens: number;
@@ -257,6 +260,7 @@ export interface DailyTrendPoint {
   requests: number;
   total_tokens: number;
   avg_latency_ms: number;
+  avg_ttft_ms: number;
   guard_blocked: number;
   no_context: number;
 }

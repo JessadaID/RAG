@@ -211,6 +211,8 @@ async def test_chat_service_rewrites_every_turn_and_keeps_raw_question_for_llm()
     assert "cache_hit" not in turn1_events["meta"]
     assert "cache_hit" not in turn1_events["done"]
     assert "tool_calls_count" not in turn1_events["done"]
+    assert turn1_events["done"]["ttft_ms"] is not None
+    assert 0 <= turn1_events["done"]["ttft_ms"] <= turn1_events["done"]["latency_ms"]
     assert turn1_events["meta"]["rewritten_query"] == "สิทธิและจำนวนวันลาป่วยของพนักงาน"
     assert turn1_events["meta"]["was_rewritten"] is True
     assert turn1_events["meta"]["rewrite_latency_ms"] == 42

@@ -15,6 +15,9 @@ class DashboardSummary(BaseModel):
     avg_latency_ms: float = 0.0
     p50_latency_ms: float = 0.0
     p95_latency_ms: float = 0.0
+    avg_ttft_ms: float = 0.0
+    p50_ttft_ms: float = 0.0
+    p95_ttft_ms: float = 0.0
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     total_tokens: int = 0
@@ -34,6 +37,7 @@ class DailyTrendPoint(BaseModel):
     requests: int = 0
     total_tokens: int = 0
     avg_latency_ms: float = 0.0
+    avg_ttft_ms: float = 0.0
     guard_blocked: int = 0
     no_context: int = 0
 

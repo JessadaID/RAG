@@ -130,12 +130,15 @@ const DailyTrendLineChart: React.FC<{
 
   const primaryValues = data.map((d) => getMetricValue(d, metric));
   const issueValues = data.map((d) => d.no_context + d.guard_blocked);
+  const ttftValues = data.map((d) => d.avg_ttft_ms ?? 0);
   const showIssueLine = metric === 'requests' && issueValues.some((v) => v > 0);
+  const showTtftLine = metric === 'latency' && ttftValues.some((v) => v > 0);
 
   const rawMax = Math.max(
     1,
     ...primaryValues,
-    ...(showIssueLine ? issueValues : [])
+    ...(showIssueLine ? issueValues : []),
+    ...(showTtftLine ? ttftValues : [])
   );
   const maxVal = rawMax <= 4 ? Math.ceil(rawMax) : Math.ceil((rawMax * 1.12) / 2) * 2;
 
@@ -159,6 +162,11 @@ const DailyTrendLineChart: React.FC<{
     y: getY(point.no_context + point.guard_blocked),
   }));
 
+  const ttftPts = data.map((point, idx) => ({
+    x: getX(idx),
+    y: getY(point.avg_ttft_ms ?? 0),
+  }));
+
   const linePath = buildClampedSmoothPath(pts, padTop, plotBottom);
   const areaPath =
     pts.length > 1
@@ -166,6 +174,9 @@ const DailyTrendLineChart: React.FC<{
       : '';
   const issuePath = showIssueLine
     ? buildClampedSmoothPath(issuePts, padTop, plotBottom)
+    : '';
+  const ttftPath = showTtftLine
+    ? buildClampedSmoothPath(ttftPts, padTop, plotBottom)
     : '';
 
   const yTicks = [0, maxVal / 2, maxVal];
@@ -237,6 +248,19 @@ const DailyTrendLineChart: React.FC<{
           />
         )}
 
+        {/* Secondary cyan line for Time-To-First-Token (TTFT) */}
+        {ttftPath && (
+          <path
+            d={ttftPath}
+            fill="none"
+            stroke="#22d3ee"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.95"
+          />
+        )}
+
         {/* Primary line */}
         {pts.length > 1 && (
           <path
@@ -269,9 +293,9 @@ const DailyTrendLineChart: React.FC<{
             granularity === 'hour'
               ? idx % 4 === 0 || idx === pts.length - 1
               : data.length <= 10 ||
-                idx === 0 ||
-                idx === data.length - 1 ||
-                idx % Math.ceil(data.length / 7) === 0;
+              idx === 0 ||
+              idx === data.length - 1 ||
+              idx % Math.ceil(data.length / 7) === 0;
           return (
             <g key={pt.point.date}>
               {showIssueLine && issueValues[idx] > 0 && (
@@ -282,6 +306,16 @@ const DailyTrendLineChart: React.FC<{
                   fill="#0f1116"
                   stroke="#f59e0b"
                   strokeWidth="1.75"
+                />
+              )}
+              {showTtftLine && ttftValues[idx] > 0 && (
+                <circle
+                  cx={ttftPts[idx].x}
+                  cy={ttftPts[idx].y}
+                  r={isHovered ? 4.5 : 2.8}
+                  fill="#0f1116"
+                  stroke="#22d3ee"
+                  strokeWidth="2"
                 />
               )}
               <circle
@@ -354,11 +388,21 @@ const DailyTrendLineChart: React.FC<{
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-slate-400">เฉลี่ย</span>
-            <span className="text-slate-200 tabular-nums">
+            <span className="text-slate-400">เวลาตอบจบ</span>
+            <span className="text-violet-300 font-medium tabular-nums">
               {formatNumber(hovered.point.avg_latency_ms)} ms
             </span>
           </div>
+          {((hovered.point.avg_ttft_ms ?? 0) > 0 || metric === 'latency') && (
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-400">First Token</span>
+              <span className="text-cyan-300 font-medium tabular-nums">
+                {(hovered.point.avg_ttft_ms ?? 0) > 0
+                  ? `${formatNumber(hovered.point.avg_ttft_ms)} ms`
+                  : '-'}
+              </span>
+            </div>
+          )}
           {(hovered.point.no_context > 0 || hovered.point.guard_blocked > 0) && (
             <div className="flex justify-between gap-3 pt-0.5 border-t border-white/[0.06]">
               <span className="text-amber-300">No-Ctx / Guard</span>
@@ -378,10 +422,17 @@ const DailyTrendLineChart: React.FC<{
             style={{ backgroundColor: meta.stroke }}
           />
           <span>
-            {meta.label}
-            {granularity === 'hour' ? 'รายชั่วโมง' : 'รายวัน'}
+            {metric === 'latency'
+              ? 'เวลาตอบจบ (Total)'
+              : `${meta.label}${granularity === 'hour' ? 'รายชั่วโมง' : 'รายวัน'}`}
           </span>
         </span>
+        {metric === 'latency' && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-3 h-0.5 rounded-full bg-cyan-400" />
+            <span>First Token (TTFT)</span>
+          </span>
+        )}
         {showIssueLine && (
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block w-3 border-t-2 border-dashed border-amber-400" />
@@ -406,7 +457,6 @@ export const DashboardPage: React.FC = () => {
   const [dateFrom, setDateFrom] = useState(() => readQueryParam('from'));
   const [dateTo, setDateTo] = useState(() => readQueryParam('to'));
   const [systemFilter, setSystemFilter] = useState(() => readQueryParam('system'));
-  const [branchFilter, setBranchFilter] = useState(() => readQueryParam('branch'));
   const [collectionFilter, setCollectionFilter] = useState(() => readQueryParam('collection'));
   const [sourceFilter, setSourceFilter] = useState(() => readQueryParam('source'));
 
@@ -425,11 +475,10 @@ export const DashboardPage: React.FC = () => {
       from: daysPreset === null ? dateFrom || null : null,
       to: daysPreset === null ? dateTo || null : null,
       system: systemFilter || null,
-      branch: branchFilter || null,
       collection: collectionFilter || null,
       source: sourceFilter || null,
     });
-  }, [daysPreset, dateFrom, dateTo, systemFilter, branchFilter, collectionFilter, sourceFilter]);
+  }, [daysPreset, dateFrom, dateTo, systemFilter, collectionFilter, sourceFilter]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -437,7 +486,6 @@ export const DashboardPage: React.FC = () => {
       setDateFrom(readQueryParam('from'));
       setDateTo(readQueryParam('to'));
       setSystemFilter(readQueryParam('system'));
-      setBranchFilter(readQueryParam('branch'));
       setCollectionFilter(readQueryParam('collection'));
       setSourceFilter(readQueryParam('source'));
     };
@@ -458,11 +506,10 @@ export const DashboardPage: React.FC = () => {
       p.days = 7;
     }
     if (systemFilter) p.system_name = systemFilter;
-    if (branchFilter) p.branch = branchFilter;
     if (collectionFilter) p.collection_id = collectionFilter;
     if (sourceFilter) p.source = sourceFilter;
     return p;
-  }, [daysPreset, dateFrom, dateTo, systemFilter, branchFilter, collectionFilter, sourceFilter]);
+  }, [daysPreset, dateFrom, dateTo, systemFilter, collectionFilter, sourceFilter]);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -499,12 +546,11 @@ export const DashboardPage: React.FC = () => {
   }, [queryParams]);
 
   const hasActiveFilters = Boolean(
-    systemFilter || branchFilter || collectionFilter || sourceFilter
+    systemFilter || collectionFilter || sourceFilter
   );
 
   const clearFilters = () => {
     setSystemFilter('');
-    setBranchFilter('');
     setCollectionFilter('');
     setSourceFilter('');
   };
@@ -515,9 +561,9 @@ export const DashboardPage: React.FC = () => {
   const summary = data?.summary;
   const answerRate = summary
     ? Math.max(
-        0,
-        100 - summary.guard_blocked_rate - summary.no_context_rate - summary.error_rate
-      )
+      0,
+      100 - summary.guard_blocked_rate - summary.no_context_rate - summary.error_rate
+    )
     : 0;
   const avgTokensPerReq =
     summary && summary.total_requests > 0
@@ -713,19 +759,6 @@ export const DashboardPage: React.FC = () => {
         </select>
 
         <select
-          aria-label="กรองตามสาขา"
-          value={branchFilter}
-          onChange={(e) => setBranchFilter(e.target.value)}
-          className="aurora-input rounded-xl px-2.5 py-1 text-xs"
-        >
-          <option value="" className="bg-[#171a21]">ทุกสาขา</option>
-          <option value="Web UI" className="bg-[#171a21]">Web UI</option>
-          {(data?.filter_options.branches ?? []).map((b) => (
-            <option key={b} value={b} className="bg-[#171a21]">{b}</option>
-          ))}
-        </select>
-
-        <select
           aria-label="กรองตามชุดข้อมูล"
           value={collectionFilter}
           onChange={(e) => setCollectionFilter(e.target.value)}
@@ -786,7 +819,7 @@ export const DashboardPage: React.FC = () => {
                 {formatNumber(summary.total_requests)}
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
-                <span>{formatNumber(summary.unique_employees)} รหัสพนักงาน</span>
+                <span>{formatNumber(summary.unique_employees)} คน</span>
                 {summary.error_count > 0 && (
                   <span className="text-red-300">Error {summary.error_count}</span>
                 )}
@@ -806,7 +839,7 @@ export const DashboardPage: React.FC = () => {
                 <span className="text-xs font-normal text-slate-400">ms</span>
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
-                P50 {formatNumber(summary.p50_latency_ms)} ms · P95 {formatNumber(summary.p95_latency_ms)} ms
+                TTFT {summary.avg_ttft_ms > 0 ? `${formatNumber(summary.avg_ttft_ms)} ms` : '-'} · P50 {formatNumber(summary.p50_latency_ms)} · P95 {formatNumber(summary.p95_latency_ms)}
               </div>
             </div>
 
@@ -1094,25 +1127,10 @@ export const DashboardPage: React.FC = () => {
                         {data.by_branch.map((b) => (
                           <tr
                             key={b.branch}
-                            className={cn(
-                              'transition-colors hover:bg-white/[0.04]',
-                              branchFilter === b.branch && 'bg-emerald-500/10'
-                            )}
+                            className="transition-colors hover:bg-white/[0.04]"
                           >
-                            <td className="py-2 pr-3">
-                              <button
-                                type="button"
-                                aria-pressed={branchFilter === b.branch}
-                                onClick={() =>
-                                  setBranchFilter((prev) => (prev === b.branch ? '' : b.branch))
-                                }
-                                className={cn(
-                                  'text-left font-medium text-slate-100 hover:text-emerald-300 cursor-pointer rounded px-1 -mx-1',
-                                  FOCUS_RING
-                                )}
-                              >
-                                {b.branch}
-                              </button>
+                            <td className="py-2 pr-3 font-medium text-slate-100">
+                              {b.branch}
                             </td>
                             <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(b.requests)}</td>
                             <td className="py-2 pr-3 text-right tabular-nums text-slate-300">{formatNumber(b.unique_employees)}</td>

@@ -45,6 +45,7 @@ CSV_HEADERS = [
     "status",
     "model",
     "latency_ms",
+    "ttft_ms",
     "rewrite_latency_ms",
     "prompt_tokens",
     "completion_tokens",
@@ -149,6 +150,7 @@ def _usage_log_to_csv_values(row: QueryUsageLog) -> list[object]:
         row.status,
         row.model,
         row.latency_ms,
+        row.ttft_ms if row.ttft_ms is not None else "",
         row.rewrite_latency_ms,
         row.prompt_tokens,
         row.completion_tokens,
@@ -208,14 +210,7 @@ class AnalyticsService:
         )
         systems = [str(r[0]) for r in sys_res.all() if r[0]]
 
-        branch_res = await session.execute(
-            select(QueryUsageLog.branch)
-            .where(QueryUsageLog.branch.is_not(None))
-            .distinct()
-            .order_by(QueryUsageLog.branch)
-        )
-        branches = [str(r[0]) for r in branch_res.all() if r[0]]
-
+        # shortcut: omit distinct branch list until searchable autocomplete is added (~9k branches).
         col_res = await session.execute(select(Collection).order_by(Collection.name))
         collections = [
             CollectionOption(id=c.id, name=c.name, slug=c.slug)
@@ -223,7 +218,7 @@ class AnalyticsService:
         ]
         return DashboardFilterOptions(
             systems=systems,
-            branches=branches,
+            branches=[],
             collections=collections,
         )
 
@@ -274,6 +269,22 @@ class AnalyticsService:
                             PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY GREATEST(latency_ms, 0)),
                             0.0
                         )::double precision AS p95_ms,
+                        COALESCE(
+                            AVG(CASE WHEN ttft_ms IS NOT NULL THEN GREATEST(ttft_ms, 0) END),
+                            0.0
+                        )::double precision AS avg_ttft_ms,
+                        COALESCE(
+                            PERCENTILE_CONT(0.50) WITHIN GROUP (
+                                ORDER BY CASE WHEN ttft_ms IS NOT NULL THEN GREATEST(ttft_ms, 0) END
+                            ),
+                            0.0
+                        )::double precision AS p50_ttft_ms,
+                        COALESCE(
+                            PERCENTILE_CONT(0.95) WITHIN GROUP (
+                                ORDER BY CASE WHEN ttft_ms IS NOT NULL THEN GREATEST(ttft_ms, 0) END
+                            ),
+                            0.0
+                        )::double precision AS p95_ttft_ms,
                         COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
                         COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,
                         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
@@ -299,6 +310,9 @@ class AnalyticsService:
             avg_latency_ms=round(float(summary_row["avg_ms"] or 0.0), 1),
             p50_latency_ms=round(float(summary_row["p50_ms"] or 0.0), 1),
             p95_latency_ms=round(float(summary_row["p95_ms"] or 0.0), 1),
+            avg_ttft_ms=round(float(summary_row.get("avg_ttft_ms") or 0.0), 1),
+            p50_ttft_ms=round(float(summary_row.get("p50_ttft_ms") or 0.0), 1),
+            p95_ttft_ms=round(float(summary_row.get("p95_ttft_ms") or 0.0), 1),
             total_prompt_tokens=int(summary_row["prompt_tokens"] or 0),
             total_completion_tokens=int(summary_row["completion_tokens"] or 0),
             total_tokens=int(summary_row["total_tokens"] or 0),
@@ -324,7 +338,8 @@ class AnalyticsService:
 
         if span == 0:
             trend_granularity: Literal["day", "hour"] = "hour"
-            bucket_sql = f"TO_CHAR({ts_expr}, 'YYYY-MM-DD\"T\"HH24\":00\"')"
+            # Omit ':00' in SQL literal because SQLAlchemy text() parses ':00' as a bind param.
+            bucket_sql = f"TO_CHAR({ts_expr}, 'YYYY-MM-DD\"T\"HH24')"
         else:
             trend_granularity = "day"
             bucket_sql = f"TO_CHAR({ts_expr}, 'YYYY-MM-DD')"
@@ -338,6 +353,10 @@ class AnalyticsService:
                         COUNT(*)::int AS requests,
                         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
                         COALESCE(AVG(GREATEST(latency_ms, 0)), 0.0)::double precision AS avg_ms,
+                        COALESCE(
+                            AVG(CASE WHEN ttft_ms IS NOT NULL THEN GREATEST(ttft_ms, 0) END),
+                            0.0
+                        )::double precision AS avg_ttft_ms,
                         COUNT(*) FILTER (WHERE guard_blocked)::int AS guard_blocked,
                         COUNT(*) FILTER (WHERE no_context_refusal)::int AS no_context
                     FROM query_usage_logs
@@ -362,11 +381,14 @@ class AnalyticsService:
                 daily_map[day_str] = DailyTrendPoint(date=day_str)
         for row in trend_rows:
             bucket_str = str(row["day"])
+            if span == 0 and len(bucket_str) == 13:
+                bucket_str = f"{bucket_str}:00"
             daily_map[bucket_str] = DailyTrendPoint(
                 date=bucket_str,
                 requests=int(row["requests"] or 0),
                 total_tokens=int(row["total_tokens"] or 0),
                 avg_latency_ms=round(float(row["avg_ms"] or 0.0), 1),
+                avg_ttft_ms=round(float(row.get("avg_ttft_ms") or 0.0), 1),
                 guard_blocked=int(row["guard_blocked"] or 0),
                 no_context=int(row["no_context"] or 0),
             )

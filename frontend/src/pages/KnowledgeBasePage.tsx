@@ -449,7 +449,7 @@ export const KnowledgeBasePage: React.FC<KnowledgeBasePageProps> = ({
             void handleUploadFiles(e.dataTransfer.files);
           }}
           className={cn(
-            'flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-dashed px-4 py-3 text-xs cursor-pointer transition-colors',
+            'flex flex-wrap items-center justify-center h-20 gap-2.5 rounded-2xl border border-dashed px-4 py-3 text-xs cursor-pointer transition-colors',
             dragOver
               ? 'border-emerald-400/70 bg-emerald-500/10 text-emerald-200'
               : 'border-white/[0.12] bg-white/[0.02] hover:bg-white/[0.04] hover:border-emerald-400/35 text-slate-400'

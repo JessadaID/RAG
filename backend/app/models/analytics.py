@@ -74,6 +74,7 @@ class QueryUsageLog(Base):
     normalized_question: Mapped[str] = mapped_column(String(300), nullable=False)
     model: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rewrite_latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

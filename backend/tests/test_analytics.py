@@ -91,6 +91,9 @@ class _FakeAnalyticsSession:
                         "avg_ms": 375.0,
                         "p50_ms": 350.0,
                         "p95_ms": 580.0,
+                        "avg_ttft_ms": 140.0,
+                        "p50_ttft_ms": 120.0,
+                        "p95_ttft_ms": 210.0,
                         "prompt_tokens": 220,
                         "completion_tokens": 130,
                         "total_tokens": 350,
@@ -103,8 +106,8 @@ class _FakeAnalyticsSession:
             )
         if "TO_CHAR(" in sql:
             bucket = (
-                f"{now.date().isoformat()}T13:00"
-                if 'HH24":00"' in sql
+                f"{now.date().isoformat()}T13"
+                if 'YYYY-MM-DD"T"HH24' in sql
                 else now.date().isoformat()
             )
             return SimpleNamespace(
@@ -115,6 +118,7 @@ class _FakeAnalyticsSession:
                             "requests": 4,
                             "total_tokens": 350,
                             "avg_ms": 375.0,
+                            "avg_ttft_ms": 140.0,
                             "guard_blocked": 1,
                             "no_context": 1,
                         }
@@ -251,6 +255,9 @@ async def test_analytics_service_sql_dashboard_and_stream_csv() -> None:
     assert report.summary.total_requests == 4
     assert report.summary.p50_latency_ms == 350.0
     assert report.summary.p95_latency_ms == 580.0
+    assert report.summary.avg_ttft_ms == 140.0
+    assert report.summary.p50_ttft_ms == 120.0
+    assert report.summary.p95_ttft_ms == 210.0
     assert report.summary.guard_blocked_rate == 25.0
     assert report.by_system[0].system_name == "CRM"
     assert report.top_documents[0].filename == "hr.pdf"
@@ -271,6 +278,7 @@ async def test_analytics_service_sql_dashboard_and_stream_csv() -> None:
     ]
     csv_text = b"".join(chunks).decode("utf-8")
     assert csv_text.startswith("\ufeffcreated_at,source,system_name")
+    assert ",latency_ms,ttft_ms,rewrite_latency_ms," in csv_text
     assert "'=EVIL()" in csv_text
 
 
@@ -289,7 +297,11 @@ async def test_analytics_service_single_day_hourly_trend() -> None:
     assert report.daily_trend[-1].date.endswith("T23:00")
     assert report.date_from == report.date_to
     hourly_queries = [
-        (sql, p) for sql, p in session.queries if 'HH24":00"' in sql
+        (sql, p) for sql, p in session.queries if 'YYYY-MM-DD"T"HH24' in sql
     ]
     assert len(hourly_queries) == 1
     assert hourly_queries[0][1].get("tz_offset") == 420
+    assert ":00" not in hourly_queries[0][0]
+    assert sum(p.requests for p in report.daily_trend) == 4
+    hour_13 = next(p for p in report.daily_trend if p.date.endswith("T13:00"))
+    assert hour_13.requests == 4

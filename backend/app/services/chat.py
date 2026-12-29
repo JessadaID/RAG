@@ -292,6 +292,7 @@ class ChatService:
         rewrite_latency_ms: int,
         usage: dict[str, Any] | None,
         status: str,
+        ttft_ms: int | None = None,
         guard_blocked: bool = False,
         guard_categories: list[str] | None = None,
         no_context_refusal: bool = False,
@@ -310,6 +311,7 @@ class ChatService:
             normalized_question=normalize_question_for_analytics(normalized_question),
             model=model,
             latency_ms=latency_ms,
+            ttft_ms=ttft_ms,
             rewrite_latency_ms=rewrite_latency_ms,
             prompt_tokens=prompt_tok,
             completion_tokens=completion_tok,
@@ -438,6 +440,7 @@ class ChatService:
                     normalized_question=cleaned_q,
                     model=model,
                     latency_ms=latency_ms,
+                    ttft_ms=latency_ms,
                     rewrite_latency_ms=rewrite_result.latency_ms,
                     usage=None,
                     status="guard_blocked",
@@ -498,6 +501,7 @@ class ChatService:
                     normalized_question=effective_query,
                     model=model,
                     latency_ms=latency_ms,
+                    ttft_ms=latency_ms,
                     rewrite_latency_ms=rewrite_result.latency_ms,
                     usage=None,
                     status="no_context",
@@ -553,6 +557,7 @@ class ChatService:
         )
         answer_parts: list[str] = []
         usage_data: dict[str, Any] | None = None
+        ttft_ms: int | None = None
 
         try:
             async for chunk in self.llm_provider.stream_chat(
@@ -562,6 +567,8 @@ class ChatService:
                 max_tokens=params["max_tokens"],
             ):
                 if chunk.delta:
+                    if ttft_ms is None:
+                        ttft_ms = int((time.perf_counter() - started) * 1000)
                     answer_parts.append(chunk.delta)
                     yield {"event": "token", "data": {"delta": chunk.delta}}
                 if chunk.usage:
@@ -581,6 +588,7 @@ class ChatService:
                     normalized_question=effective_query,
                     model=model,
                     latency_ms=latency_ms,
+                    ttft_ms=ttft_ms,
                     rewrite_latency_ms=rewrite_result.latency_ms,
                     usage=usage_data,
                     status="error",
@@ -621,6 +629,7 @@ class ChatService:
                 normalized_question=effective_query,
                 model=model,
                 latency_ms=latency_ms,
+                ttft_ms=ttft_ms,
                 rewrite_latency_ms=rewrite_result.latency_ms,
                 usage=usage_data,
                 status="success",
@@ -634,6 +643,7 @@ class ChatService:
             "data": {
                 "message_id": msg_id_str,
                 "latency_ms": latency_ms,
+                "ttft_ms": ttft_ms,
                 "token_usage": usage_data,
             },
         }
